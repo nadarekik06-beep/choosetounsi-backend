@@ -335,14 +335,13 @@ class SellerAnalyticsController extends Controller
             ->selectRaw("
                 u.id,
                 u.name,
-                u.email,
                 COUNT(DISTINCT oi.order_id)     as order_count,
                 SUM({$totalExpr})               as total_spent,
                 AVG({$totalExpr})               as avg_order_value,
                 MAX(o.created_at)               as last_order_at,
                 MIN(o.created_at)               as first_order_at
             ")
-            ->groupBy('u.id', 'u.name', 'u.email')
+            ->groupBy('u.id', 'u.name')
             ->orderByDesc('total_spent')
             ->limit(100)
             ->get()
@@ -365,7 +364,6 @@ class SellerAnalyticsController extends Controller
                 return [
                     'id'              => $c->id,
                     'name'            => $c->name,
-                    'email'           => $c->email,
                     'order_count'     => (int)$c->order_count,
                     'total_spent'     => round((float)$c->total_spent, 3),
                     'avg_order_value' => round((float)$c->avg_order_value, 3),

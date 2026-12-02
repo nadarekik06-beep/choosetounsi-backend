@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Complaint;
 use App\Services\Returns\ReturnPresenter;
 use App\Services\Returns\ReturnService;
+use App\Support\SellerClientView;
 use Illuminate\Http\Request;
 
 /**
@@ -51,7 +52,7 @@ class SellerComplaintController extends Controller
     public function index(Request $request)
     {
         $query = Complaint::forSeller($request->user()->id)->whereNull('exchange_flow')
-            ->with(['user:id,name,email', 'order:id,order_number,total_amount,status,return_status,' . Complaint::BUYER_ORDER_COLUMNS]);
+            ->with(['order:id,order_number,total_amount,status,return_status']);
 
         if ($request->filled('status'))    $query->whereIn('status', explode(',', $request->status));
         if ($request->filled('from_date')) $query->whereDate('created_at', '>=', $request->from_date);
@@ -59,7 +60,7 @@ class SellerComplaintController extends Controller
 
         $complaints = $query->orderByDesc('created_at')->paginate((int) $request->query('per_page', 12));
         Complaint::withItemSnapshots($complaints);
-        Complaint::withBuyer($complaints);
+        $complaints->getCollection()->each(fn ($c) => SellerClientView::apply($c));
 
         return response()->json(['success' => true, 'data' => $complaints]);
     }
@@ -68,15 +69,14 @@ class SellerComplaintController extends Controller
     {
         // Smart exchanges only through /seller/exchanges: this payload carries the buyer's contact
         $complaint = Complaint::forSeller($request->user()->id)->whereNull('exchange_flow')
-            ->with(['user:id,name,email', 'order:id,order_number,total_amount,status,return_status,created_at,wilaya,address,' . Complaint::BUYER_ORDER_COLUMNS, 'refundTask'])
+            ->with(['refundTask'])
             ->findOrFail($id);
 
         Complaint::withItemSnapshots($complaint);
-        Complaint::withBuyer($complaint);
         // Returns policy v2: new reception flow (received → inspect) vs the old one-step reception
         $complaint->setAttribute('inspection_flow', $this->returns->inspectionFlow($complaint));
 
-        return response()->json(['success' => true, 'data' => ReturnPresenter::forSeller($complaint)]);
+        return response()->json(['success' => true, 'data' => SellerClientView::apply(ReturnPresenter::forSeller($complaint))]);
     }
 
     public function addNote(Request $request, $id)
@@ -94,7 +94,7 @@ class SellerComplaintController extends Controller
         // Client: "the shop answered, your request is being examined"
         $this->returns->notifyBuyer($complaint, 'seller_replied');
 
-        return response()->json(['success' => true, 'message' => __('seller.complaint.note_submitted'), 'data' => $complaint->fresh()]);
+        return response()->json(['success' => true, 'message' => __('seller.complaint.note_submitted'), 'data' => SellerClientView::apply($complaint->fresh())]);
     }
 
     public function approve(Request $request, $id)
@@ -105,7 +105,7 @@ class SellerComplaintController extends Controller
         $c = $this->returns->sellerAccept($complaint, $request->user(), $request->seller_note);
 
         $message = $c->isExchange() && !$c->isLegacyExchange() ? __('seller.complaint.approved_exchange') : __('seller.complaint.approved');
-        return response()->json(['success' => true, 'message' => $message, 'data' => $c]);
+        return response()->json(['success' => true, 'message' => $message, 'data' => SellerClientView::apply($c)]);
     }
 
     public function reject(Request $request, $id)
@@ -118,7 +118,7 @@ class SellerComplaintController extends Controller
 
         $c = $this->returns->sellerReject($complaint, $request->user(), $request->rejection_reason, $request->seller_note);
 
-        return response()->json(['success' => true, 'message' => __('seller.complaint.rejected'), 'data' => $c]);
+        return response()->json(['success' => true, 'message' => __('seller.complaint.rejected'), 'data' => SellerClientView::apply($c)]);
     }
 
     /** The shop cannot do this exchange (v2): the client is told and may switch to a refund. */
@@ -129,7 +129,7 @@ class SellerComplaintController extends Controller
 
         $c = $this->returns->sellerMarkExchangeImpossible($complaint, $request->user(), $request->reason);
 
-        return response()->json(['success' => true, 'message' => __('returns_policy.exchange_impossible_flagged'), 'data' => $c]);
+        return response()->json(['success' => true, 'message' => __('returns_policy.exchange_impossible_flagged'), 'data' => SellerClientView::apply($c)]);
     }
 
     /** « Colis retour reçu » (v2): starts the inspection clock. */
@@ -140,7 +140,7 @@ class SellerComplaintController extends Controller
 
         $c = $this->returns->received($complaint, $request->user(), 'seller', $request->note);
 
-        return response()->json(['success' => true, 'message' => __('seller.complaint.received'), 'data' => $c]);
+        return response()->json(['success' => true, 'message' => __('seller.complaint.received'), 'data' => SellerClientView::apply($c)]);
     }
 
     /** Conforme / Non conforme (v2). Non conforme needs a comment and at least one photo. */
@@ -156,7 +156,7 @@ class SellerComplaintController extends Controller
 
         $c = $this->returns->inspect($complaint, $request->user(), 'seller', $request->result, $request->comment, array_values($request->file('photos') ?? []));
 
-        return response()->json(['success' => true, 'message' => __('seller.complaint.received'), 'data' => $c]);
+        return response()->json(['success' => true, 'message' => __('seller.complaint.received'), 'data' => SellerClientView::apply($c)]);
     }
 
     public function receive(Request $request, $id)
@@ -170,6 +170,6 @@ class SellerComplaintController extends Controller
 
         $c = $this->returns->receive($complaint, $request->user(), 'seller', $request->conditions, $request->note);
 
-        return response()->json(['success' => true, 'message' => __('seller.complaint.received'), 'data' => $c]);
+        return response()->json(['success' => true, 'message' => __('seller.complaint.received'), 'data' => SellerClientView::apply($c)]);
     }
 }

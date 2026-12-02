@@ -192,11 +192,16 @@ class AdminExchangeController extends Controller
         abort_unless(ExchangePresenter::adminActions($c)['upload_slip'], 422, 'A slip can only be attached while the exchange parcel is being handled.');
         $x = $c->exchange;
         $old = $x->slip_path;
+        $hadShared = $old !== null && $x->slip_shared;
+        // The seller ships the parcel with it, like a normal order's bordereau: shared unless unticked
+        $share = $request->boolean('share_with_seller', true);
         $x->update(['slip_path' => $request->file('file')->store('exchange-slips', 'private'), 'slip_uploaded_at' => now(),
-            // A courier label shows the client's name, phone and address: private unless the admin says otherwise
-            'slip_shared' => $request->boolean('share_with_seller')]);
+            'slip_shared' => $share]);
         if ($old) Storage::disk('private')->delete($old);
         $this->returns->event($c, 'exchange_slip_uploaded', $request->user(), 'admin', null);
+        if ($share) {
+            $this->exchanges->notifySlip($c->fresh(['exchange']), $hadShared);
+        }
         return $this->respond($c, 'Slip attached.');
     }
 

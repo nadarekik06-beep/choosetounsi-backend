@@ -110,6 +110,26 @@ return [
         'cta'      => "Open the order",
     ],
 
+    'exchange_bordereau_ready' => [
+        'subject' => 'Exchange :ref — your bordereau is ready to print',
+        'title' => 'Bordereau ready — :ref',
+        'body' => 'Print the delivery bordereau from the exchange page and stick it on the parcel.',
+        'headline' => 'Your bordereau is ready',
+        'intro' => 'The delivery bordereau of this exchange is in your dashboard. Print it and stick it on the parcel before the courier comes.',
+        'next' => 'Open the exchange and click “Download / print the slip”.',
+        'cta' => 'Open the exchange',
+    ],
+
+    'exchange_bordereau_updated' => [
+        'subject' => 'Exchange :ref — updated bordereau, print the new one',
+        'title' => 'Bordereau updated — :ref',
+        'body' => 'A new bordereau replaces the previous one: print it from the exchange page and stick it on the parcel.',
+        'headline' => 'Your bordereau was updated',
+        'intro' => 'Choose\'Tounsi replaced the bordereau of this exchange. Print the new one and use it instead of the previous one.',
+        'next' => 'Open the exchange and click “Download / print the slip”. Do not use the old one.',
+        'cta' => 'Open the exchange',
+    ],
+
     'parcel_picked_up' => [
         'title' => 'Parcel :ref picked up',
         'body'  => 'The courier picked up your parcel (:count item): it is on its way to the customer.|The courier picked up your parcel (:count items): it is on its way to the customer.',

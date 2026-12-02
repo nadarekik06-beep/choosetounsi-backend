@@ -217,10 +217,10 @@ $netAfterShipping = $totalSellerNet !== null ? round($totalSellerNet - $shipping
         return response()->json([
             'success' => true,
             'data'    => [
-                // The order's delivery figures are the platform's, never a seller's
-                'order' => array_merge(\Illuminate\Support\Arr::except($order->toArray(), [
-                    'shipping_fee', 'shipping_cost', 'shipping_paid_by',
-                    'included_fees_total', 'multi_item_discount',
+                // Allow-list: the client is a name and a governorate (never phone, e-mail or street
+                // address), and the order's delivery figures are the platform's, never a seller's
+                'order' => array_merge(\Illuminate\Support\Arr::only($order->toArray(), [
+                    'id', 'order_number', 'user_id', 'is_guest', 'user', 'created_at', 'updated_at',
                 ]), [
                     'status'          => $sellerOrder->status,
                     'display_status'  => $sellerOrder->display_status,
@@ -305,7 +305,7 @@ public function updateStatus(Request $request, $id)
         return response()->json([
             'success' => true,
             'message' => __('seller.order.status_updated'),
-            'data'    => $sellerOrder->setAttribute('allowed_next', ParcelStatus::allowedNext($sellerOrder, 'seller'))->forSeller(),
+            'data'    => $sellerOrder->unsetRelation('order')->setAttribute('allowed_next', ParcelStatus::allowedNext($sellerOrder, 'seller'))->forSeller(),
         ]);
     }
 
@@ -330,7 +330,7 @@ public function updateStatus(Request $request, $id)
     return response()->json([
         'success' => true,
         'message' => __('seller.order.status_updated'),
-        'data'    => $sellerOrder->setAttribute('allowed_next', ParcelStatus::allowedNext($sellerOrder, 'seller'))->forSeller(),
+        'data'    => $sellerOrder->unsetRelation('order')->setAttribute('allowed_next', ParcelStatus::allowedNext($sellerOrder, 'seller'))->forSeller(),
     ]);
 }
     /* ── POST /api/seller/orders/{id}/prepared ── */

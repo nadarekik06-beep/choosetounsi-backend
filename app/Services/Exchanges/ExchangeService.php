@@ -15,6 +15,7 @@ use App\Models\SellerAdjustment;
 use App\Models\User;
 use App\Notifications\Exchanges\AdminExchangeNotification;
 use App\Notifications\Exchanges\SellerExchangeNotification;
+use App\Notifications\Exchanges\SellerExchangeSlipNotification;
 use App\Services\CommissionService;
 use App\Services\Delivery\DeliverySettings;
 use App\Services\Orders\OrderStock;
@@ -531,6 +532,18 @@ class ExchangeService
         $this->admin($c, 'seller_problem');
 
         return $c->fresh();
+    }
+
+    /** The shared slip is there for the seller to print: the normal-order bordereau notice. */
+    public function notifySlip(Complaint $c, bool $updated): void
+    {
+        try {
+            if ($c->seller_id && !PlatformUser::isPlatform((int) $c->seller_id) && ($seller = User::find($c->seller_id))) {
+                $seller->notify(new SellerExchangeSlipNotification($c, (string) $c->exchange->slip_path, $updated));
+            }
+        } catch (\Throwable $e) {
+            Log::error('[Exchange] slip notification failed: ' . $e->getMessage());
+        }
     }
 
     // ── Parcel ──────────────────────────────────────────────────────────────

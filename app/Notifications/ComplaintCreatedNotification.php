@@ -79,7 +79,7 @@ class ComplaintCreatedNotification extends Notification
             'complaint_id'   => $this->complaint->id,
             'order_id'       => $this->complaint->order_id,
             'client_name'    => $this->clientName,
-            'client_email'   => $this->clientEmail,
+            'client_email'   => $isAdmin ? $this->clientEmail : null,
             'is_guest'       => $this->complaint->isGuest(),
             'complaint_type' => $this->complaint->complaint_type,
             'type_label'     => $typeLabel,

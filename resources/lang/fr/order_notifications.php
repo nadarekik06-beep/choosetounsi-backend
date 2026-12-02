@@ -110,6 +110,26 @@ return [
         'cta'      => "Ouvrir la commande",
     ],
 
+    'exchange_bordereau_ready' => [
+        'subject' => 'Échange :ref — votre bordereau est prêt à imprimer',
+        'title' => 'Bordereau prêt — :ref',
+        'body' => 'Imprimez le bordereau de livraison depuis la page de l’échange et collez-le sur le colis.',
+        'headline' => 'Votre bordereau est prêt',
+        'intro' => 'Le bordereau de livraison de cet échange est dans votre tableau de bord. Imprimez-le et collez-le sur le colis avant le passage du livreur.',
+        'next' => 'Ouvrez l’échange et cliquez sur « Télécharger / imprimer le bordereau ».',
+        'cta' => 'Ouvrir l’échange',
+    ],
+
+    'exchange_bordereau_updated' => [
+        'subject' => 'Échange :ref — bordereau mis à jour, imprimez le nouveau',
+        'title' => 'Bordereau mis à jour — :ref',
+        'body' => 'Un nouveau bordereau remplace le précédent : imprimez-le depuis la page de l’échange et collez-le sur le colis.',
+        'headline' => 'Votre bordereau a été mis à jour',
+        'intro' => 'Choose\'Tounsi a remplacé le bordereau de cet échange. Imprimez le nouveau et utilisez-le à la place de l’ancien.',
+        'next' => 'Ouvrez l’échange et cliquez sur « Télécharger / imprimer le bordereau ». N’utilisez pas l’ancien.',
+        'cta' => 'Ouvrir l’échange',
+    ],
+
     'parcel_picked_up' => [
         'title' => 'Colis :ref ramassé',
         'body'  => 'Le livreur a ramassé votre colis (:count article) : il est en route vers le client.|Le livreur a ramassé votre colis (:count articles) : il est en route vers le client.',

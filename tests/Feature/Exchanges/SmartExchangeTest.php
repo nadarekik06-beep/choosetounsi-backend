@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Notifications\Buyer\ComplaintNotification;
 use App\Notifications\Exchanges\AdminExchangeNotification;
 use App\Notifications\Exchanges\SellerExchangeNotification;
+use App\Notifications\Exchanges\SellerExchangeSlipNotification;
 use App\Services\Delivery\DeliveryMode;
 use App\Services\Exchanges\ExchangeSettings;
 use App\Services\Orders\CheckoutGuard;
@@ -730,13 +731,25 @@ class SmartExchangeTest extends TestCase
             $assertClean((string) $n->toMail($this->shop)->render(), "e-mail {$event}");
         }
 
-        // A hand-attached courier label stays with the admin unless they share it
+        // A hand-attached courier label is shared like a normal bordereau, unless the admin unticks it
         $upload = fn (array $extra) => $this->as($this->admin)->post("/api/admin/exchanges/{$c->id}/slip",
             $extra + ['file' => UploadedFile::fake()->create('label.pdf', 12, 'application/pdf')], ['Accept' => 'application/json'])->assertOk();
-        $upload([])->assertJsonPath('data.exchange.slip_shared', false);
+        $upload(['share_with_seller' => 0])->assertJsonPath('data.exchange.slip_shared', false);
+        Notification::assertNotSentTo($this->shop, SellerExchangeSlipNotification::class);
         $generated = $this->as($this->shop)->get("/api/seller/exchanges/{$c->id}/slip")->assertOk();
         $this->assertStringContainsString('exchange-slip.pdf', (string) $generated->headers->get('content-disposition'));
-        $upload(['share_with_seller' => 1])->assertJsonPath('data.exchange.slip_shared', true);
+        $upload([])->assertJsonPath('data.exchange.slip_shared', true);
+        Notification::assertSentTo($this->shop, SellerExchangeSlipNotification::class, function ($n) use ($assertClean) {
+            $assertClean(json_encode($n->toDatabase($this->shop), JSON_UNESCAPED_UNICODE), 'slip bell');
+            $mail = $n->toMail($this->shop);
+            $html = (string) $mail->render();
+            $assertClean($html, 'slip e-mail');
+            $this->assertStringContainsString('/seller/exchanges?id=', $html);
+            return !$n->updated && $n->via($this->shop) === ['database', 'mail'] && $n->shouldSend($this->shop, 'mail')
+                && $n->toDatabase($this->shop)['icon'] === 'printer';
+        });
+        $upload([])->assertJsonPath('data.exchange.slip_shared', true);
+        Notification::assertSentTo($this->shop, SellerExchangeSlipNotification::class, fn ($n) => $n->updated);
         $shared = $this->as($this->shop)->get("/api/seller/exchanges/{$c->id}/slip")->assertOk();
         $this->assertStringNotContainsString('exchange-slip.pdf', (string) $shared->headers->get('content-disposition'));
     }

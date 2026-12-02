@@ -324,7 +324,7 @@ class GuestOrderAccessTest extends TestCase
         $this->as($this->customer)->getJson("/api/client/complaints/{$complaintA->id}")->assertStatus(404);
     }
 
-    public function test_seller_and_admin_see_guest_returns_with_badge_name_and_phone(): void
+    public function test_guest_returns_show_badge_and_name_the_phone_to_the_admin_only(): void
     {
         Notification::fake();
         [$order, , $complaint] = $this->guestReturn('57252576');
@@ -332,7 +332,8 @@ class GuestOrderAccessTest extends TestCase
         $row = collect($this->as($this->shop)->getJson('/api/seller/complaints')->assertOk()->json('data.data'))->firstWhere('id', $complaint->id);
         $this->assertTrue($row['buyer']['is_guest']);
         $this->assertSame('Amel Ben Ali', $row['buyer']['name']);
-        $this->assertSame('57252576', $row['buyer']['phone']);
+        $this->assertArrayNotHasKey('phone', $row['buyer'], 'a seller sees the name and governorate only');
+        $this->assertArrayHasKey('wilaya', $row['buyer']);
         $this->assertNull($row['user']);
         $this->as($this->shop)->getJson("/api/seller/complaints/{$complaint->id}")->assertOk()->assertJsonPath('data.buyer.is_guest', true);
 

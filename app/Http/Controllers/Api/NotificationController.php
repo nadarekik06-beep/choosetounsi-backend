@@ -127,6 +127,11 @@ class NotificationController extends Controller
         $raw  = is_array($n->data) ? $n->data : (json_decode((string) $n->data, true) ?: []);
         $data = Payload::isNormalized($raw) ? $raw : Payload::normalize($raw, $n->type, request()->user());
 
+        // Rows saved before sellers stopped receiving the client's contact
+        if (request()->user()?->role === 'seller') {
+            unset($data['client_email'], $data['data']['client_email']);
+        }
+
         return [
             'id'         => $n->id,
             'data'       => $data,

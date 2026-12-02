@@ -249,11 +249,10 @@ class SellerDashboardController extends Controller
                 $clientSelect = [
                     'u.id',
                     'u.name',
-                    'u.email',
                     DB::raw("SUM({$revenueExpr}) as total_revenue"),
                     DB::raw('COUNT(DISTINCT oi.order_id) as total_orders'),
                 ];
-                $clientGroup = ['u.id', 'u.name', 'u.email'];
+                $clientGroup = ['u.id', 'u.name'];
 
                 if ($hasStateCol) {
                     $clientSelect[] = 'u.state';
@@ -275,7 +274,6 @@ class SellerDashboardController extends Controller
                     ->map(fn($r) => [
                         'id'            => $r->id,
                         'name'          => $r->name,
-                        'email'         => $r->email,
                         'state'         => $r->state ?? null,
                         'total_revenue' => round((float) $r->total_revenue, 3),
                         'total_orders'  => (int) $r->total_orders,
@@ -332,7 +330,7 @@ class SellerDashboardController extends Controller
         $recentOrders = [];
         if ($sellerOrderIds->isNotEmpty()) {
             try {
-                $recentOrders = Order::with(['user:id,name,email'])
+                $recentOrders = Order::with(['user:id,name'])
                     ->whereIn('id', $sellerOrderIds)
                     ->latest()
                     ->limit(5)
