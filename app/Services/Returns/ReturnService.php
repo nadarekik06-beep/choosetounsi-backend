@@ -281,7 +281,7 @@ class ReturnService
     /** Units already in a live return, per order line (so they can't be returned twice). */
     public function reservedQuantities(int $orderId): array
     {
-        return DB::table('complaint_items as ci')
+        $reserved = DB::table('complaint_items as ci')
             ->join('complaints as c', 'c.id', '=', 'ci.complaint_id')
             ->where('c.order_id', $orderId)
             ->whereIn('c.status', Complaint::BLOCKING_STATUSES)
@@ -291,12 +291,29 @@ class ReturnService
             ->pluck('qty', 'order_item_id')
             ->map(fn($v) => (int) $v)
             ->all();
+
+        // A line with a smart exchange still running takes no other request, whatever the units
+        $running = DB::table('complaint_items as ci')
+            ->join('complaints as c', 'c.id', '=', 'ci.complaint_id')
+            ->join('order_items as oi', 'oi.id', '=', 'ci.order_item_id')
+            ->where('c.order_id', $orderId)
+            ->where('c.exchange_flow', 2)
+            ->whereIn('c.status', array_diff(Complaint::BLOCKING_STATUSES, [Complaint::STATUS_EXCHANGE_COMPLETED]))
+            ->pluck('oi.quantity', 'ci.order_item_id');
+        foreach ($running as $lineId => $quantity) {
+            $reserved[$lineId] = (int) $quantity;
+        }
+
+        return $reserved;
     }
 
     // ── Decisions ───────────────────────────────────────────────────────────
 
     public function sellerAccept(Complaint $complaint, User $seller, ?string $note): Complaint
     {
+        if ($complaint->isSmartExchange()) {
+            throw new ReturnException(__('exchange.errors.admin_decides'));
+        }
         if ($complaint->isV2() && $complaint->isExchange() && $complaint->exchange_impossible_at) {
             throw new ReturnException(__('returns_policy.exchange_impossible_flagged'));
         }
@@ -313,6 +330,9 @@ class ReturnService
 
     public function sellerReject(Complaint $complaint, User $seller, string $reason, ?string $note): Complaint
     {
+        if ($complaint->isSmartExchange()) {
+            throw new ReturnException(__('exchange.errors.admin_decides'));
+        }
         $c = $this->move($complaint, Complaint::STATUS_SELLER_REJECTED, $seller, 'seller', $reason, [
             'seller_note'       => $note ?? $complaint->seller_note,
             'seller_decision'   => 'rejected',
@@ -340,6 +360,9 @@ class ReturnService
 
     public function clientCancel(Complaint $complaint, ?User $client): Complaint
     {
+        if ($complaint->isSmartExchange()) {
+            return app(\App\Services\Exchanges\ExchangeService::class)->clientCancel($complaint, $client);
+        }
         if ($complaint->status !== Complaint::STATUS_REQUESTED) {
             throw new ReturnException(__('messages.complaint.cannot_cancel'));
         }
@@ -358,6 +381,9 @@ class ReturnService
      */
     public function adminApprove(Complaint $complaint, User $admin, ?string $note, ?string $shippingPayer = null, bool $refundDelivery = false): Complaint
     {
+        if ($complaint->isSmartExchange()) {
+            return app(\App\Services\Exchanges\ExchangeService::class)->approve($complaint, $admin, $note);
+        }
         if ($complaint->isLegacyExchange()) {
             throw new ReturnException('Legacy exchange requests can only be closed.');
         }
@@ -414,6 +440,9 @@ class ReturnService
     /** Admin refusal (also confirms or overrides a seller acceptance). */
     public function adminReject(Complaint $complaint, User $admin, string $reason): Complaint
     {
+        if ($complaint->isSmartExchange()) {
+            return app(\App\Services\Exchanges\ExchangeService::class)->reject($complaint, $admin, $reason);
+        }
         $c = $this->move($complaint, Complaint::STATUS_REJECTED, $admin, 'admin', $reason, [
             'rejection_reason' => $reason,
             'admin_decided_by' => $admin->id,
@@ -429,6 +458,9 @@ class ReturnService
 
     public function adminCancel(Complaint $complaint, User $admin, string $reason): Complaint
     {
+        if ($complaint->isSmartExchange()) {
+            return app(\App\Services\Exchanges\ExchangeService::class)->adminCancel($complaint, $admin, $reason);
+        }
         $released = [];
         $c = DB::transaction(function () use ($complaint, $admin, $reason, &$released) {
             $c = $this->move($complaint, Complaint::STATUS_CANCELLED, $admin, 'admin', $reason, [
@@ -471,6 +503,10 @@ class ReturnService
             throw new ReturnException("Intigo parcel {$nid} is already linked to another order or complaint.");
         }
 
+        if ($complaint->isSmartExchange()) {
+            return app(\App\Services\Exchanges\ExchangeService::class)->shipped($complaint, $actor, $role, $nid, $source);
+        }
+
         $previous = $complaint->intigo_exchange_nid;
         $c = $this->move($complaint, Complaint::STATUS_EXCHANGE_IN_TRANSIT, $actor, $role, null, [
             'intigo_exchange_nid'          => $nid,
@@ -493,6 +529,9 @@ class ReturnService
      */
     public function markExchanged(Complaint $complaint, ?User $actor, string $role, ?string $note = null): Complaint
     {
+        if ($complaint->isSmartExchange()) {
+            return app(\App\Services\Exchanges\ExchangeService::class)->delivered($complaint, $actor, $role, $note);
+        }
         $c = DB::transaction(function () use ($complaint, $actor, $role, $note) {
             $c = $this->move($complaint, Complaint::STATUS_EXCHANGED, $actor, $role, $note, ['exchanged_at' => now()], null, false);
             $this->bookCost($c, \App\Models\ComplaintCost::KIND_EXCHANGE, (float) $c->exchange_fee, $c->clientFee(), $c->sellerFee(), $c->intigo_exchange_nid);
@@ -519,6 +558,9 @@ class ReturnService
     /** Refused at the door: the replacement goes back to the seller, the admin decides. */
     public function markExchangeFailed(Complaint $complaint, ?User $actor, string $role, ?string $note = null): Complaint
     {
+        if ($complaint->isSmartExchange()) {
+            return app(\App\Services\Exchanges\ExchangeService::class)->failed($complaint, $actor, $role, $note);
+        }
         $c = DB::transaction(function () use ($complaint, $actor, $role, $note) {
             $c = $this->move($complaint, Complaint::STATUS_EXCHANGE_FAILED, $actor, $role, $note, ['exchange_failed_at' => now()], null, false);
             // Intigo bills the refused parcel's return; nothing recovered
@@ -542,6 +584,11 @@ class ReturnService
      */
     public function decideFailedExchange(Complaint $complaint, User $admin, string $action, ?string $note): Complaint
     {
+        if ($complaint->isSmartExchange()) {
+            if ($action === 'retry') return app(\App\Services\Exchanges\ExchangeService::class)->retryFailed($complaint, $admin, $note);
+            if ($action === 'cancel') return app(\App\Services\Exchanges\ExchangeService::class)->adminCancel($complaint, $admin, $note ?: 'Exchange failed: cancelled by ChooseTounsi.');
+            throw new ReturnException('A smart exchange can be retried or cancelled.');
+        }
         if ($complaint->status !== Complaint::STATUS_EXCHANGE_FAILED) {
             throw new ReturnException('Only a failed exchange waits for this decision.');
         }
@@ -813,6 +860,11 @@ class ReturnService
      */
     public function receive(Complaint $complaint, User $actor, string $role, array $conditions, ?string $note): Complaint
     {
+        if ($complaint->isSmartExchange()) {
+            // The seller confirms the old item: any "damaged" line is not restocked
+            $restock = $conditions ? !in_array(Complaint::CONDITION_DAMAGED, $conditions, true) : null;
+            return app(\App\Services\Exchanges\ExchangeService::class)->oldItemReturned($complaint, $actor, $role, $restock, $note);
+        }
         if ($complaint->isLegacyExchange()) {
             throw new ReturnException('Legacy exchange requests can only be closed.');
         }

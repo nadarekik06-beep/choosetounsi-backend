@@ -70,6 +70,8 @@ class BuyerComplaintResource extends JsonResource
             'is_legacy_exchange'  => $c->isLegacyExchange(),
             // Exchange: cash to hand the courier with the replacement (0 when the shop is at fault)
             'exchange_fee'        => round((float) $c->exchange_fee, 3),
+            // Smart exchange: the choice, the amount to pay and the progress (null for returns)
+            'exchange'            => $c->isSmartExchange() ? \App\Services\Exchanges\ExchangePresenter::client($c) : null,
             'client_fee'          => round($c->clientFee(), 3),
             'fee_size'            => $c->fee_size,
             'exchange_tracking'   => $c->isExchange() ? $c->intigo_exchange_nid : null,

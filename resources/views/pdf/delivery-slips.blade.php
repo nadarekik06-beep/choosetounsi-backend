@@ -138,7 +138,7 @@
         <tbody>
             @foreach ($slip['items'] as $item)
                 <tr>
-                    <td dir="{{ $dir($item['name']) }}">{{ $item['name'] }}</td>
+                    <td dir="{{ $dir($item['name']) }}">{{ $item['name'] }}@if (!empty($item['exchange'])) <br><b>Échangé ({{ $item['exchange'] }})</b>@endif</td>
                     <td dir="{{ $dir($item['variant']) }}">{{ $item['variant'] ?: '—' }}</td>
                     <td class="num">{{ $item['quantity'] }}</td>
                     <td class="num">{{ $item['in_bundle'] ? 'pack' : $dt($item['unit_price']) }}</td>

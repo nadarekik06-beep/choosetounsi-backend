@@ -40,7 +40,8 @@ class AdminComplaintController extends Controller
 
     public function stats()
     {
-        $counts = Complaint::selectRaw('status, COUNT(*) as n')->groupBy('status')->pluck('n', 'status');
+        // Smart exchanges have their own page (/exchanges)
+        $counts = Complaint::whereNull('exchange_flow')->selectRaw('status, COUNT(*) as n')->groupBy('status')->pluck('n', 'status');
         $n = fn(array $s) => (int) collect($s)->sum(fn($k) => $counts[$k] ?? 0);
 
         return response()->json([
@@ -59,10 +60,10 @@ class AdminComplaintController extends Controller
                 // Exchanges
                 'exchanges_in_transit' => $n([Complaint::STATUS_EXCHANGE_IN_TRANSIT]),
                 'exchanges_failed'     => $n([Complaint::STATUS_EXCHANGE_FAILED]),
-                'exchanges_to_book'    => Complaint::where('status', Complaint::STATUS_ADMIN_APPROVED)->where('resolution_type', Complaint::RESOLUTION_EXCHANGE)
+                'exchanges_to_book'    => Complaint::whereNull('exchange_flow')->where('status', Complaint::STATUS_ADMIN_APPROVED)->where('resolution_type', Complaint::RESOLUTION_EXCHANGE)
                     ->whereNotNull('fee_size')->count(),
-                'exchanges_needs_check' => Complaint::where('exchange_sync_status', Complaint::EXCHANGE_NEEDS_CHECK)->count(),
-                'old_item_not_received' => Complaint::where('status', Complaint::STATUS_EXCHANGED)
+                'exchanges_needs_check' => Complaint::whereNull('exchange_flow')->where('exchange_sync_status', Complaint::EXCHANGE_NEEDS_CHECK)->count(),
+                'old_item_not_received' => Complaint::whereNull('exchange_flow')->where('status', Complaint::STATUS_EXCHANGED)
                     ->where('exchanged_at', '<', now()->subDays(Complaint::OLD_ITEM_DAYS))->count(),
                 'fee_exceeds_refund'   => Complaint::where('fee_exceeds_refund', true)->whereIn('status', Complaint::OPEN_STATUSES)->count(),
                 // Returns policy v2
@@ -96,7 +97,7 @@ class AdminComplaintController extends Controller
 
     public function index(Request $request)
     {
-        $query = Complaint::with([
+        $query = Complaint::whereNull('exchange_flow')->with([
             'user:id,name,email',
             'seller:id,name,email',
             'order:id,order_number,total_amount,status,return_status,payment_method,guest_email,' . Complaint::BUYER_ORDER_COLUMNS,
@@ -183,7 +184,8 @@ class AdminComplaintController extends Controller
             ]);
         }
 
-        if ($complaint->isExchange() && !$complaint->isLegacyExchange()) {
+        // (smart exchanges have their own screen; `exchange` is their relation)
+        if ($complaint->isExchange() && !$complaint->isLegacyExchange() && !$complaint->isSmartExchange()) {
             $preview = $exchanges->preview($complaint);
             $complaint->setAttribute('exchange', [
                 'original_nid' => $preview['original_nid'],

@@ -34,6 +34,8 @@ return [
         'resolved' => 'تمت معالجتها',
     ],
     'return' => [
+        'exchange_preparing' => 'قيد التحضير',
+        'exchange_returned' => 'المنتج القديم رجع إلى المتجر',
         'requested' => 'تم الطلب',
         'seller_accepted' => 'قبله المتجر',
         'seller_rejected' => 'رفضه المتجر',

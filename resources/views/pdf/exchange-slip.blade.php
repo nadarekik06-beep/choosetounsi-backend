@@ -153,6 +153,9 @@
         <tr>
             <td style="width: 54%;">
                 <table class="totals">
+                    @if (($slip['price_difference'] ?? 0) > 0)
+                        <tr><td>Différence de prix / Price difference</td><td class="num">{{ $dt($slip['price_difference']) }}</td></tr>
+                    @endif
                     <tr><td>Frais d'échange / Exchange fee</td><td class="num">{{ $dt($slip['shipping_fee']) }}</td></tr>
                     <tr><td colspan="2" class="small muted">À la charge de / Paid by : {{ $payer }}</td></tr>
                 </table>

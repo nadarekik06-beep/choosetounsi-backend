@@ -80,10 +80,10 @@ class ExchangeSender
 
         $payload = [
             'old_parcel_nid' => (string) $so->intigo_nid,
-            'exchange_price' => round($c->clientFee(), 3),
+            'exchange_price' => round($c->exchangeCod(), 3),
             'package_size'   => ParcelSize::packageSize($c->fee_size),
             'description'    => mb_substr($this->description($c), 0, 500),
-            'note'           => mb_substr("Échange {$c->reference} — reprendre l'ancien article", 0, 500),
+            'note'           => mb_substr($this->note($c), 0, 500),
             'can_open'       => $this->settings->canOpen(),
             'pickup_index'   => $pickup,
         ];
@@ -98,7 +98,12 @@ class ExchangeSender
      */
     public function book(Complaint $c, ?User $admin): array
     {
-        $claimable = fn ($q) => $q->where(fn ($w) => $w
+        $smart = $c->isSmartExchange();
+        // Smart exchange: only a parcel the seller marked prepared
+        $claimable = fn ($q) => $smart
+            ? $q->where('status', Complaint::STATUS_EXCHANGE_PREPARING)
+                ->where(fn ($s) => $s->whereNull('exchange_sync_status')->orWhereIn('exchange_sync_status', [Complaint::EXCHANGE_MANUAL, Complaint::EXCHANGE_SEND_FAILED, Complaint::EXCHANGE_CANCELLED]))
+            : $q->where(fn ($w) => $w
             ->where(fn ($a) => $a->where('status', Complaint::STATUS_ADMIN_APPROVED)
                 ->where(fn ($s) => $s->whereNull('exchange_sync_status')->orWhereIn('exchange_sync_status', [Complaint::EXCHANGE_MANUAL, Complaint::EXCHANGE_SEND_FAILED])))
             ->orWhere(fn ($b) => $b->where('status', Complaint::STATUS_EXCHANGE_FAILED)
@@ -127,6 +132,11 @@ class ExchangeSender
         try {
             $answer = $this->client->createExchange($preview['payload'], $soId);
         } catch (IntigoException $e) {
+            // Too many requests: nothing was created, the queued job may try again
+            if ($smart && $e->httpStatus === 429) {
+                DB::table('complaints')->where('id', $c->id)->update(['exchange_sync_status' => null, 'exchange_sync_error' => mb_substr($e->getMessage(), 0, 500)]);
+                return ['result' => 'retry', 'message' => $e->getMessage()];
+            }
             if ($e->retryable) {
                 return $this->needsCheck($c, $admin, $e->getMessage());
             }
@@ -167,8 +177,20 @@ class ExchangeSender
         ]);
     }
 
+    /** Final failure of a queued send: kept on the exchange, admins alerted. */
+    public function giveUp(Complaint $c, string $reason): void
+    {
+        $this->state($c, Complaint::EXCHANGE_SEND_FAILED, $reason);
+        app(ReturnService::class)->event($c, 'exchange_booking', null, 'system', null, ['result' => 'failed', 'error' => $reason]);
+        $this->alert($c, 'exchange_send_failed');
+    }
+
     private function alert(Complaint $c, string $event): void
     {
+        if ($c->isSmartExchange()) {
+            app(\App\Services\Exchanges\ExchangeService::class)->admin($c, $event === 'exchange_needs_check' ? 'needs_check' : 'send_failed');
+            return;
+        }
         try {
             Notification::send(User::where('role', 'admin')->where('is_active', true)->get(), new ReturnAdminNotification($c->fresh(), $event));
         } catch (\Throwable $e) {
@@ -176,9 +198,22 @@ class ExchangeSender
         }
     }
 
+    private function note(Complaint $c): string
+    {
+        if (!$c->isSmartExchange()) {
+            return "Échange {$c->reference} — reprendre l'ancien article";
+        }
+        $x = $c->exchange()->first();
+        return "ÉCHANGE {$c->reference}: récupérer l'article {$x->old_label} × {$x->quantity} chez le client et le retourner au vendeur";
+    }
+
     /** "Échange RET-000123 : 1 × Robe (M) → Robe — L". */
     private function description(Complaint $c): string
     {
+        if ($c->isSmartExchange()) {
+            $x = $c->exchange()->first();
+            return "ÉCHANGE {$c->reference}: livrer {$x->quantity} × {$x->new_label} ; récupérer {$x->old_label}";
+        }
         $parts = [];
         $rows = DB::table('complaint_items as ci')->join('order_items as oi', 'oi.id', '=', 'ci.order_item_id')
             ->where('ci.complaint_id', $c->id)->get(['ci.quantity', 'ci.replacement_label', 'oi.product_name', 'oi.variant_label']);

@@ -98,7 +98,7 @@ class ComplaintController extends Controller
             // One fee per shop parcel, at the largest size of the chosen lines
             'after_sale_fees'     => $this->returns->afterSaleFees(),
             'seller_fault_types'  => Complaint::SELLER_FAULT_TYPES,
-            'complaint_types'     => array_keys(Complaint::COMPLAINT_TYPES),
+            'complaint_types'     => array_values(array_diff(array_keys(Complaint::COMPLAINT_TYPES), ['not_as_described'])),
             // Older storefront builds: the size S return fee
             'return_shipping_fee' => $this->returns->afterSaleFees()['S']['return'],
             'data'                => $result,
@@ -122,7 +122,7 @@ class ComplaintController extends Controller
     {
         $complaints = $this->ownedComplaints($request)
             ->when($request->filled('order_id'), fn($q) => $q->where('order_id', (int) $request->order_id))
-            ->with(['order:id,order_number,total_amount,status,return_status,payment_method', 'events'])
+            ->with(['order:id,order_number,total_amount,status,return_status,payment_method', 'events', 'exchange'])
             ->orderByDesc('created_at')
             ->paginate((int) $request->query('per_page', 10));
 
@@ -200,7 +200,7 @@ class ComplaintController extends Controller
             : ['images' => 'required_without:image|array|min:1|max:5', 'image' => 'required_without:images|nullable|image|mimes:jpeg,png,jpg,webp|max:5120'];
         $validated = $request->validate([
             'order_id'           => 'required|integer|exists:orders,id',
-            'complaint_type'     => 'required|string|in:' . implode(',', array_keys(Complaint::COMPLAINT_TYPES)),
+            'complaint_type'     => 'required|string|in:' . implode(',', array_diff(array_keys(Complaint::COMPLAINT_TYPES), ['not_as_described'])),
             'resolution_type'    => 'nullable|string|in:' . implode(',', Complaint::RESOLUTIONS),
             'other_reason'       => 'required_if:complaint_type,other|nullable|string|max:255',
             'description'        => 'required|string|min:20|max:2000',
@@ -222,6 +222,11 @@ class ComplaintController extends Controller
             'images.max'              => __('returns_policy.photos_range'),
             'items.required_without_all' => __('messages.complaint.nothing_selected'),
         ]);
+
+        // Exchanges are filed through /exchanges (choice of replacement, fee, summary)
+        if (($validated['resolution_type'] ?? null) === Complaint::RESOLUTION_EXCHANGE && !config('exchanges.legacy_intake')) {
+            return response()->json(['success' => false, 'message' => __('exchange.errors.use_exchange_flow'), 'code' => 'use_exchange_flow'], 422);
+        }
 
         $order = $this->ownedOrders($request)->where('id', $validated['order_id'])->with('sellerOrders')->first();
         if (!$order) {

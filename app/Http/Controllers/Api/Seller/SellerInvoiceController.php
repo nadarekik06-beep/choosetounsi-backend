@@ -64,7 +64,8 @@ class SellerInvoiceController extends Controller
         ];
 
         // ── Items with full variant data ────────────────────────────────────
-        $items = $sellerOrder->items->map(function ($item) {
+        $markers = \App\Services\Exchanges\ExchangePresenter::markers($sellerOrder->items->pluck('id')->all());
+        $items = $sellerOrder->items->map(function ($item) use ($markers) {
 
             $productName = $item->product_name
                 ?? $item->product?->name
@@ -79,6 +80,7 @@ class SellerInvoiceController extends Controller
 
             return [
                 'id'                 => $item->id,
+                'exchange'           => $markers[$item->id] ?? null,
                 'product_name'       => $productName,
                 'quantity'           => (int) $item->quantity,
                 // As displayed to the client (delivery included on current orders)

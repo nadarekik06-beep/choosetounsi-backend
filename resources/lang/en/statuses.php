@@ -34,6 +34,8 @@ return [
         'resolved' => 'Resolved',
     ],
     'return' => [
+        'exchange_preparing' => 'Being prepared',
+        'exchange_returned' => 'Old item back at the shop',
         'requested' => 'Requested',
         'seller_accepted' => 'Accepted by the shop',
         'seller_rejected' => 'Refused by the shop',

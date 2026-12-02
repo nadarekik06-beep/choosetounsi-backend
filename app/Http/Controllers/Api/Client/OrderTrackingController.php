@@ -149,6 +149,8 @@ class OrderTrackingController extends Controller
         $money = $order->clientMoneySummary();
         $shops = $this->shopNames($order->sellerOrders);
 
+        \App\Services\Exchanges\ExchangePresenter::mark($order->items);
+
         $parcels = $order->sellerOrders->map(function (SellerOrder $so) use ($order, $shops) {
             return [
                 'id'              => $so->id,
@@ -165,6 +167,7 @@ class OrderTrackingController extends Controller
                     'quantity' => (int) $i->quantity,
                     'total'    => round((float) ($i->net_total ?? $i->total ?? 0) + $i->includedFeeTotal(), 3),
                     'image'    => $this->imageUrl($i->image_url),
+                    'exchange' => $i->getAttributes()['exchange'] ?? null,
                 ])->all(),
             ];
         })->values()->all();

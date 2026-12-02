@@ -46,6 +46,9 @@ class ClientOrderApiController extends Controller
             ->orderByDesc('created_at')
             ->paginate(20);
 
+        // "Exchanged" marker on the original lines (one query for the page)
+        \App\Services\Exchanges\ExchangePresenter::mark($orders->getCollection()->flatMap->items);
+
         // Explicit allow-list (App\Http\Resources\Buyer): never the raw models
         $orders->getCollection()->transform(fn($order) => (new BuyerOrderResource($order))->resolve($request));
 
@@ -70,6 +73,8 @@ class ClientOrderApiController extends Controller
                 'complaints' => fn($q) => $q->select('id', 'order_id', 'reference', 'status', 'resolution_type', 'refund_amount', 'refund_method', 'refund_reference', 'refunded_at', 'created_at'),
             ])
             ->findOrFail($id);
+
+        \App\Services\Exchanges\ExchangePresenter::mark($order->items);
 
         return response()->json(['success' => true, 'data' => (new BuyerOrderResource($order))->resolve($request)]);
     }

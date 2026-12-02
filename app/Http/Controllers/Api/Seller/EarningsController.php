@@ -77,7 +77,10 @@ class EarningsController extends Controller
             ->when($dateRange, fn($q) => $q->whereBetween('created_at', $dateRange));
         $adjustmentsTotal = round((float) (clone $adjustments)->sum('amount'), 3);
         $pendingDeductions = round((float) DB::table('seller_adjustments')->where('seller_id', $sellerId)
-            ->whereNull('applied_at')->sum('amount'), 3);
+            ->whereNull('applied_at')->where('amount', '<', 0)->sum('amount'), 3);
+        // Exchange price differences owed to the seller, paid with the next settlement
+        $pendingCredits = round((float) DB::table('seller_adjustments')->where('seller_id', $sellerId)
+            ->whereNull('applied_at')->where('amount', '>', 0)->sum('amount'), 3);
         $recentAdjustments = DB::table('seller_adjustments as a')
             ->leftJoin('complaints as c', 'c.id', '=', 'a.complaint_id')
             ->where('a.seller_id', $sellerId)
@@ -92,6 +95,7 @@ class EarningsController extends Controller
                 'kpis' => [
                     'adjustments_total'      => $adjustmentsTotal,
                     'pending_deductions'     => $pendingDeductions,
+                    'pending_credits'        => $pendingCredits,
                     'gross_revenue'          => round((float) $totals->gross_revenue,          3),
                     'total_commission'       => round((float) $totals->total_commission,       3),
                     'total_platform_funded'  => round((float) $totals->total_platform_funded, 3),

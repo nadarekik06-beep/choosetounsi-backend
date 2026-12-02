@@ -57,7 +57,22 @@ class Complaint extends Model
     const STATUS_EXCHANGE_FAILED     = 'exchange_failed';      // refused at the door: the admin decides
     const STATUS_EXCHANGE_COMPLETED  = 'exchange_completed';   // the seller confirmed the old item is back
 
+    // Smart exchange only (exchange_flow 2, App\Services\Exchanges\ExchangeService)
+    const STATUS_EXCHANGE_PREPARING  = 'exchange_preparing';   // the seller prepared it: parcel being booked
+    const STATUS_EXCHANGE_RETURNED   = 'exchange_returned';    // the old item is back at the seller
+
+    const SMART_TRANSITIONS = [
+        self::STATUS_REQUESTED           => [self::STATUS_ADMIN_APPROVED, self::STATUS_REJECTED, self::STATUS_CANCELLED],
+        self::STATUS_ADMIN_APPROVED      => [self::STATUS_EXCHANGE_PREPARING, self::STATUS_REJECTED, self::STATUS_CANCELLED],
+        self::STATUS_EXCHANGE_PREPARING  => [self::STATUS_EXCHANGE_IN_TRANSIT, self::STATUS_CANCELLED],
+        self::STATUS_EXCHANGE_IN_TRANSIT => [self::STATUS_EXCHANGED, self::STATUS_EXCHANGE_FAILED],
+        self::STATUS_EXCHANGED           => [self::STATUS_EXCHANGE_RETURNED],
+        self::STATUS_EXCHANGE_RETURNED   => [self::STATUS_EXCHANGE_COMPLETED],
+        self::STATUS_EXCHANGE_FAILED     => [self::STATUS_ADMIN_APPROVED, self::STATUS_CANCELLED],
+    ];
+
     const VALID_STATUSES = [
+        self::STATUS_EXCHANGE_PREPARING, self::STATUS_EXCHANGE_RETURNED,
         self::STATUS_REQUESTED, self::STATUS_SELLER_ACCEPTED, self::STATUS_SELLER_REJECTED,
         self::STATUS_ESCALATED, self::STATUS_ADMIN_APPROVED, self::STATUS_PICKUP_SCHEDULED,
         self::STATUS_PICKED_UP, self::STATUS_RETURNED_TO_SELLER, self::STATUS_REFUNDED,
@@ -92,6 +107,7 @@ class Complaint extends Model
         self::STATUS_REQUESTED, self::STATUS_SELLER_ACCEPTED, self::STATUS_SELLER_REJECTED, self::STATUS_ESCALATED,
         self::STATUS_ADMIN_APPROVED, self::STATUS_PICKUP_SCHEDULED, self::STATUS_PICKED_UP, self::STATUS_RETURNED_TO_SELLER,
         self::STATUS_EXCHANGE_IN_TRANSIT, self::STATUS_EXCHANGED, self::STATUS_EXCHANGE_FAILED,
+        self::STATUS_EXCHANGE_PREPARING, self::STATUS_EXCHANGE_RETURNED,
     ];
 
     /** Waiting for an admin decision. */
@@ -103,6 +119,7 @@ class Complaint extends Model
         self::STATUS_ADMIN_APPROVED, self::STATUS_PICKUP_SCHEDULED, self::STATUS_PICKED_UP,
         self::STATUS_RETURNED_TO_SELLER, self::STATUS_REFUNDED,
         self::STATUS_EXCHANGE_IN_TRANSIT, self::STATUS_EXCHANGED, self::STATUS_EXCHANGE_FAILED, self::STATUS_EXCHANGE_COMPLETED,
+        self::STATUS_EXCHANGE_PREPARING, self::STATUS_EXCHANGE_RETURNED,
     ];
 
     // ── Resolution ─────────────────────────────────────────────────────────
@@ -135,6 +152,7 @@ class Complaint extends Model
         'wrong_size'         => 'Wrong size sent',
         'wrong_color'        => 'Wrong color sent',
         'damaged_product'    => 'Damaged / defective product',
+        'not_as_described'   => 'Not as described',
         'changed_mind'       => 'Changed my mind',
         'doesnt_fit'         => "Size doesn't fit",
         'prefer_other_color' => 'Prefer another color',
@@ -239,6 +257,18 @@ class Complaint extends Model
     public function items()  { return $this->hasMany(ComplaintItem::class); }
     public function events() { return $this->hasMany(ComplaintEvent::class)->orderBy('id'); }
     public function costs()  { return $this->hasMany(ComplaintCost::class); }
+    public function exchange() { return $this->hasOne(ExchangeRequest::class); }
+
+    public function isSmartExchange(): bool
+    {
+        return (int) ($this->attributes['exchange_flow'] ?? 0) === 2;
+    }
+
+    /** Cash the delivery agent collects with the new item. */
+    public function exchangeCod(): float
+    {
+        return $this->isSmartExchange() ? (float) optional($this->exchange)->cod() : $this->clientFee();
+    }
 
     /** Asked without an account (guest checkout): no user, the order identifies the buyer. */
     public function isGuest(): bool
@@ -420,6 +450,9 @@ class Complaint extends Model
     /** Next statuses for this complaint's resolution (a return never takes the exchange path, and back). */
     public function allowedTransitions(): array
     {
+        if ($this->isSmartExchange()) {
+            return self::SMART_TRANSITIONS[$this->status] ?? [];
+        }
         $next = self::TRANSITIONS[$this->status] ?? [];
         if ($this->isLegacyExchange()) {
             return array_values(array_intersect($next, [self::STATUS_CLOSED, self::STATUS_CANCELLED, self::STATUS_REJECTED]));
@@ -477,18 +510,24 @@ class Complaint extends Model
     /** What the client pays: deducted from the refund (return) or cash to the courier (exchange). */
     public function clientFee(): float
     {
+        if ($this->isSmartExchange()) {
+            return (float) optional($this->exchange)->client_fee;
+        }
         return $this->shipping_payer === 'client' ? $this->caseFee() : 0.0;
     }
 
     /** What comes off the seller's next settlement. */
     public function sellerFee(): float
     {
+        if ($this->isSmartExchange()) {
+            return (float) optional($this->exchange)->sellerCharge();
+        }
         return $this->shipping_payer === 'seller' ? $this->caseFee() : 0.0;
     }
 
     public function sellerCanAct(): bool
     {
-        return $this->status === self::STATUS_REQUESTED;
+        return !$this->isSmartExchange() && $this->status === self::STATUS_REQUESTED;
     }
 
     public function canEscalate(): bool

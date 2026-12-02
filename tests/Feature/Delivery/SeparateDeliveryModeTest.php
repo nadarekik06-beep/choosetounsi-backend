@@ -41,6 +41,8 @@ class SeparateDeliveryModeTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Exchanges filed before the smart flow: their handling must keep working
+        config(['exchanges.legacy_intake' => true]);
         Notification::fake();
         Storage::fake('public');
         config(['intigo.mode' => 'fake']);

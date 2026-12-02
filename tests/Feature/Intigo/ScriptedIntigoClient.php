@@ -19,6 +19,8 @@ class ScriptedIntigoClient implements IntigoClient
     public array $atIntigo = [];
     public array $statuses = [];
     public ?\Closure $onCancel = null;
+    /** @var \Closure[] scripts for the next createExchange calls */
+    public array $onExchange = [];
     public array $calls = ['create' => [], 'findByCid' => [], 'cancel' => [], 'statuses' => [], 'getParcel' => []];
 
     public function mode(): string { return 'fake'; }
@@ -38,6 +40,9 @@ class ScriptedIntigoClient implements IntigoClient
     public function createExchange(array $payload, ?int $sellerOrderId = null): array
     {
         $this->calls['exchange'][] = $payload;
+        if ($script = array_shift($this->onExchange)) {
+            return $script($payload, $this);
+        }
         return ['nid' => 'SCR-EX-' . count($this->calls['exchange']), 'raw' => []];
     }
 

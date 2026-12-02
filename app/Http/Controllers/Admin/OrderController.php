@@ -239,6 +239,9 @@ class OrderController extends Controller
 
         $this->attachDeliveryData($order);
 
+        // "Exchanged" marker on the original lines, with the link to the exchange
+        \App\Services\Exchanges\ExchangePresenter::mark($order->items);
+
         // Per parcel: the statuses the admin may set next (the UI's buttons)
         $order->sellerOrders->each(fn ($so) => $so->setAttribute('allowed_next', ParcelStatus::allowedNext($so)));
 

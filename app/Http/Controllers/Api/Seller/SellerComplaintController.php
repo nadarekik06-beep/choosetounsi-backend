@@ -24,7 +24,8 @@ class SellerComplaintController extends Controller
     public function stats(Request $request)
     {
         $sellerId = $request->user()->id;
-        $counts = Complaint::forSeller($sellerId)->selectRaw('status, COUNT(*) as n')->groupBy('status')->pluck('n', 'status');
+        // Smart exchanges have their own page (/seller/exchanges)
+        $counts = Complaint::forSeller($sellerId)->whereNull('exchange_flow')->selectRaw('status, COUNT(*) as n')->groupBy('status')->pluck('n', 'status');
         $n = fn(array $s) => (int) collect($s)->sum(fn($k) => $counts[$k] ?? 0);
 
         return response()->json([
@@ -49,7 +50,7 @@ class SellerComplaintController extends Controller
 
     public function index(Request $request)
     {
-        $query = Complaint::forSeller($request->user()->id)
+        $query = Complaint::forSeller($request->user()->id)->whereNull('exchange_flow')
             ->with(['user:id,name,email', 'order:id,order_number,total_amount,status,return_status,' . Complaint::BUYER_ORDER_COLUMNS]);
 
         if ($request->filled('status'))    $query->whereIn('status', explode(',', $request->status));

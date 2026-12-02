@@ -147,7 +147,8 @@ class FinanceController extends Controller
                     // Returns refunded to clients in the period, and seller debits not settled yet
                     'returns_refunded'      => round((float) DB::table('complaints')->where('status', 'refunded')
                         ->when($dateRange, fn ($q) => $q->whereBetween('refunded_at', $dateRange))->sum('refund_amount'), 3),
-                    'pending_seller_debits' => round((float) DB::table('seller_adjustments')->whereNull('applied_at')->sum('amount'), 3),
+                    'pending_seller_debits' => round((float) DB::table('seller_adjustments')->whereNull('applied_at')->where('amount', '<', 0)->sum('amount'), 3),
+                    'pending_seller_credits' => round((float) DB::table('seller_adjustments')->whereNull('applied_at')->where('amount', '>', 0)->sum('amount'), 3),
                     // Refused at the door: no sale; the agency fee is a platform loss or billed to the seller
                     'refused_parcels'       => [
                         'count'              => $delivery['refused_parcels'],
@@ -188,6 +189,22 @@ class FinanceController extends Controller
      *
      * @return array{count:int, intigo_cost:float, recovered_client:float, recovered_seller:float, margin:float, by_kind:array}
      */
+    private function exchangeDifference(?array $dateRange): array
+    {
+        $r = DB::table('exchange_requests')->whereNotNull('credited_at')
+            ->when($dateRange, fn ($q) => $q->whereBetween('credited_at', $dateRange))
+            ->selectRaw('COUNT(*) as n, SUM(price_difference) as collected, SUM(seller_credit) as seller, SUM(commission_amount) as commission, SUM(price_difference - seller_difference) as delivery')
+            ->first();
+
+        return [
+            'count'         => (int) $r->n,
+            'collected'     => round((float) $r->collected, 3),
+            'seller_credit' => round((float) $r->seller, 3),
+            'commission'    => round((float) $r->commission, 3),
+            'delivery_part' => round((float) $r->delivery, 3),   // fees-included difference between the two parcel sizes
+        ];
+    }
+
     private function afterSale(?array $dateRange): array
     {
         $rows = DB::table('complaint_costs')
@@ -216,6 +233,8 @@ class FinanceController extends Controller
             'recovered_seller' => $sum('recovered_seller'),
             'margin'           => $sum('margin'),
             'by_kind'          => $byKind,
+            // Smart exchanges done in the period: the price difference collected and who it goes to
+            'exchange_difference' => $this->exchangeDifference($dateRange),
         ];
     }
 

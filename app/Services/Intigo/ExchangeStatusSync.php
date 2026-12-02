@@ -48,6 +48,12 @@ class ExchangeStatusSync
         ]);
         $complaint = $complaint->fresh();
 
+        // Smart exchange that failed: the undelivered new item is back at the seller
+        if ($code === 6900 && $complaint->isSmartExchange() && $complaint->status === Complaint::STATUS_EXCHANGE_FAILED) {
+            app(ReturnService::class)->event($complaint, 'exchange_parcel_returned', null, 'system', "Intigo: {$label}", ['code' => $code]);
+            return "exchange {$complaint->reference}: new item back at the seller";
+        }
+
         if ($complaint->status !== Complaint::STATUS_EXCHANGE_IN_TRANSIT) {
             return "exchange {$complaint->reference}: carrier status {$code} ({$label}), complaint is {$complaint->status}";
         }

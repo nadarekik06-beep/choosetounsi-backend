@@ -32,6 +32,7 @@ class BuyerOrderItemResource extends JsonResource
             'returned_quantity'    => (int) ($item->getAttribute('returned_quantity') ?? 0),
             'return_state'         => $item->return_state,               // returned | partially_returned | null
             'is_returned'          => $item->return_state === 'returned',
+            'exchange'             => $item->getAttributes()['exchange'] ?? null,
             // As displayed to the buyer (delivery included); equal to the stored amounts on older orders
             'unit_price'           => $item->clientUnitPrice(),
             'total'                => $item->clientTotal(),

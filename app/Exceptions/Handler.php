@@ -47,7 +47,8 @@ class Handler extends ExceptionHandler
 
         // A return step that isn't allowed now (wrong status, missing input).
         $this->renderable(function (\App\Services\Returns\ReturnException $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            $code = $e instanceof \App\Services\Exchanges\ExchangeException ? ['code' => $e->reason] : [];
+            return response()->json(['success' => false, 'message' => $e->getMessage()] + $code, 422);
         });
 
         // findOrFail() misses: "No query results for model [...]" is internal and English-only.

@@ -114,7 +114,8 @@ class SellerOrderController extends Controller
         $sellerId    = auth()->id();
         $sellerOrder = $this->sellerOrderQuery($sellerId)->findOrFail($id);
         // ── Map items with full variant + commission details ───────────────
-$mappedItems = $sellerOrder->items->map(function ($item) {
+$markers = \App\Services\Exchanges\ExchangePresenter::markers($sellerOrder->items->pluck('id')->all());
+$mappedItems = $sellerOrder->items->map(function ($item) use ($markers) {
             $productName = $item->product_name
                 ?? $item->product?->name
                 ?? "Product #{$item->product_id}";
@@ -141,6 +142,7 @@ $mappedItems = $sellerOrder->items->map(function ($item) {
             return [
                 // ── Core fields ───────────────────────────────────────────
                 'id'                    => $item->id,
+                'exchange'              => $markers[$item->id] ?? null,
                 'product_id'            => $item->product_id,
                 'product_name'          => $productName,
                 // "Sur commande": display only (the seller is not chased before the preparation time)

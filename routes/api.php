@@ -242,6 +242,11 @@ Route::prefix('guest')->middleware(['throttle:60,1', 'guest.order'])->group(func
     Route::patch('/complaints/{id}/escalate', [\App\Http\Controllers\Api\Client\GuestComplaintController::class, 'escalate'])->whereNumber('id');
     Route::patch('/complaints/{id}/cancel',   [\App\Http\Controllers\Api\Client\GuestComplaintController::class, 'cancel'])->whereNumber('id');
     Route::patch('/complaints/{id}/switch-to-refund', [\App\Http\Controllers\Api\Client\GuestComplaintController::class, 'switchToRefund'])->whereNumber('id');
+    // Smart exchange (the same as /client/exchanges)
+    Route::get('/exchanges/items',       [\App\Http\Controllers\Api\Client\GuestExchangeController::class, 'items']);
+    Route::get('/exchanges/suggestions', [\App\Http\Controllers\Api\Client\GuestExchangeController::class, 'suggestions']);
+    Route::post('/exchanges/quote',      [\App\Http\Controllers\Api\Client\GuestExchangeController::class, 'quote']);
+    Route::post('/exchanges',            [\App\Http\Controllers\Api\Client\GuestExchangeController::class, 'store'])->middleware('throttle:guest-complaint');
 });
 
 /*
@@ -477,6 +482,17 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/complaints/{id}/received',            [SellerComplaintController::class, 'received'])->whereNumber('id');
         Route::post('/complaints/{id}/inspect',              [SellerComplaintController::class, 'inspect'])->whereNumber('id');
 
+        // ── Smart exchanges ───────────────────────────────────────────────
+        Route::prefix('exchanges')->group(function () {
+            $c = \App\Http\Controllers\Api\Seller\SellerExchangeController::class;
+            Route::get('/',               [$c, 'index']);
+            Route::get('/{id}',           [$c, 'show'])->whereNumber('id');
+            Route::post('/{id}/prepared', [$c, 'prepared'])->whereNumber('id');
+            Route::post('/{id}/problem',  [$c, 'problem'])->whereNumber('id');
+            Route::post('/{id}/returned', [$c, 'returned'])->whereNumber('id');
+            Route::get('/{id}/slip',      [$c, 'slip'])->whereNumber('id')->middleware('throttle:30,1');
+        });
+
         // ── Ads: wallet, CPC campaigns, wizard tools ──────────────────────
         Route::prefix('ads')->middleware('seller.feature:sponsorships')->group(function () {
             Route::get('/config',                  [\App\Http\Controllers\Api\Seller\Ads\AdToolsController::class, 'config']);
@@ -568,6 +584,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/complaints/{id}/escalate', [ClientComplaintController::class, 'escalate']);
         Route::patch('/complaints/{id}/cancel',   [ClientComplaintController::class, 'cancel']);
         Route::patch('/complaints/{id}/switch-to-refund', [ClientComplaintController::class, 'switchToRefund'])->whereNumber('id');
+        // Smart exchange
+        Route::get('/exchanges/items',       [\App\Http\Controllers\Api\Client\ExchangeController::class, 'items']);
+        Route::get('/exchanges/suggestions', [\App\Http\Controllers\Api\Client\ExchangeController::class, 'suggestions']);
+        Route::post('/exchanges/quote',      [\App\Http\Controllers\Api\Client\ExchangeController::class, 'quote']);
+        Route::post('/exchanges',            [\App\Http\Controllers\Api\Client\ExchangeController::class, 'store'])->middleware('throttle:20,1');
         
         Route::get('/reviews/eligible',            [ClientReviewController::class, 'eligible']);
         Route::get('/reviews/tags',                [ClientReviewController::class, 'tags']);
@@ -825,6 +846,32 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/complaints/{id}/dispute',            [AdminComplaintController::class, 'dispute'])->whereNumber('id');
         Route::patch('/complaints/{id}/sent-back-refused',  [AdminComplaintController::class, 'sentBackRefused'])->whereNumber('id');
         Route::get('/returns-policy',                       [AdminComplaintController::class, 'policy']);
+        // ── Smart exchanges ───────────────────────────────────────────────
+        Route::get('/exchange-settings', [\App\Http\Controllers\Admin\AdminExchangeController::class, 'settings']);
+        Route::put('/exchange-settings', [\App\Http\Controllers\Admin\AdminExchangeController::class, 'updateSettings']);
+        Route::prefix('exchanges')->group(function () {
+            $c = \App\Http\Controllers\Admin\AdminExchangeController::class;
+            Route::get('/',                  [$c, 'index']);
+            Route::get('/stats',             [$c, 'stats']);
+            Route::get('/{id}',              [$c, 'show'])->whereNumber('id');
+            Route::get('/{id}/suggestions',  [$c, 'suggestions'])->whereNumber('id');
+            Route::patch('/{id}/approve',     [$c, 'approve'])->whereNumber('id');
+            Route::patch('/{id}/reject',      [$c, 'reject'])->whereNumber('id');
+            Route::patch('/{id}/cancel',      [$c, 'cancel'])->whereNumber('id');
+            Route::patch('/{id}/fee',         [$c, 'fee'])->whereNumber('id');
+            Route::patch('/{id}/replacement', [$c, 'replacement'])->whereNumber('id');
+            Route::patch('/{id}/retry',       [$c, 'retry'])->whereNumber('id');
+            Route::patch('/{id}/nid',         [$c, 'nid'])->whereNumber('id');
+            Route::patch('/{id}/delivered',   [$c, 'delivered'])->whereNumber('id');
+            Route::patch('/{id}/failed',      [$c, 'failed'])->whereNumber('id');
+            Route::patch('/{id}/retry-failed', [$c, 'retryFailed'])->whereNumber('id');
+            Route::patch('/{id}/returned',    [$c, 'returned'])->whereNumber('id');
+            Route::patch('/{id}/complete',    [$c, 'complete'])->whereNumber('id');
+            Route::post('/{id}/slip',         [$c, 'uploadSlip'])->whereNumber('id');
+            Route::get('/{id}/slip',          [$c, 'downloadSlip'])->whereNumber('id');
+            Route::post('/{id}/whatsapp-sent', [$c, 'whatsappSent'])->whereNumber('id');
+        });
+
         Route::put('/returns-policy',                       [AdminComplaintController::class, 'updatePolicy']);
 
         Route::patch('/users/{id}/wallet/top-up', [\App\Http\Controllers\Admin\UserController::class, 'walletTopUp']);

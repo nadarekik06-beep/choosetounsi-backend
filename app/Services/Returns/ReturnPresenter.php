@@ -39,6 +39,9 @@ class ReturnPresenter
     private const INTERNAL_EVENTS = [
         'finance_applied', 'delivered_to_seller', 'payer_overridden', 'exchange_booking', 'exchange_retry',
         'exchange_carrier_cancelled', 'replacement_released',
+        // Smart exchange: staff-only rows
+        'exchange_fee_changed', 'exchange_seller_problem', 'exchange_whatsapp_sent', 'exchange_slip_uploaded',
+        'old_item_not_restocked', 'exchange_parcel_returned',
         // Returns policy v2: staff-only steps (the client sees exchange_impossible / switched_to_refund)
         'payout_frozen', 'inspection', 'dispute_decided', 'refund_amount_drift',
     ];
@@ -97,6 +100,9 @@ class ReturnPresenter
 
     public static function timeline(Complaint $c, $events): array
     {
+        if ($c->isSmartExchange()) {
+            return \App\Services\Exchanges\ExchangePresenter::tracker($c, $events);
+        }
         if ($c->isExchange() && !$c->isLegacyExchange()) {
             return self::exchangeTimeline($c, $events);
         }

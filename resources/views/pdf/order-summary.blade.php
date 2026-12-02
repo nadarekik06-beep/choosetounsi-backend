@@ -139,7 +139,7 @@
         <tbody>
             @foreach ($s['items'] as $i)
                 <tr>
-                    <td dir="{{ $dir($i->product_name) }}">{{ $i->product_name }}</td>
+                    <td dir="{{ $dir($i->product_name) }}">{{ $i->product_name }}@if ($x = (\App\Services\Exchanges\ExchangePresenter::markers([$i->id])[$i->id] ?? null)) <br><b>Échange {{ $x['reference'] }} · {{ $x['stage'] }} → {{ $x['new_label'] }}</b>@endif</td>
                     <td>{{ $i->variant_label ?: '—' }}</td>
                     <td class="num">{{ $i->quantity }}</td>
                     <td class="num">{{ $dt($i->unit_price) }}</td>

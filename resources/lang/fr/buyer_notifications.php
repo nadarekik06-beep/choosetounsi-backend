@@ -144,6 +144,24 @@ return [
 
     // ── Complaints & returns ──────────────────────────────────────────────
     'complaint' => [
+        'exchange_fee_changed' => [
+            'title' => 'Montant de l’échange mis à jour',
+            'body' => 'Échange :return (commande :ref) : le montant à payer à la livraison est désormais :fee.',
+            'subject' => 'Le montant de votre échange a changé — commande :ref',
+            'line' => 'Le montant à payer au livreur pour votre échange est désormais :fee.',
+        ],
+        'exchange_replacement_changed' => [
+            'title' => 'Article de remplacement modifié',
+            'body' => 'Échange :return (commande :ref) : le nouvel article a été modifié. À payer à la livraison : :fee.',
+            'subject' => 'Votre article de remplacement a changé — commande :ref',
+            'line' => 'Le nouvel article de votre échange a été modifié. Vérifiez-le dans votre commande. À payer au livreur : :fee.',
+        ],
+        'exchange_approved_again' => [
+            'title' => 'Nouvelle livraison de votre échange',
+            'body' => 'Échange :return (commande :ref) : nous préparons une nouvelle livraison.',
+            'subject' => 'Nouvelle livraison pour votre échange — commande :ref',
+            'line' => 'Nous préparons une nouvelle livraison de votre échange.',
+        ],
         'exchange_impossible' => [
             'title'   => 'Échange impossible : demandez un remboursement',
             'body'    => 'Demande :return (commande :ref) : :shop ne peut pas faire cet échange. Vous pouvez demander un remboursement en un clic.',

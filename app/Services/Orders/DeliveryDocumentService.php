@@ -177,6 +177,8 @@ class DeliveryDocumentService
             $pickup['phone'] = TunisianPhone::format($pickup['phone']);
         }
 
+        $markers = \App\Services\Exchanges\ExchangePresenter::markers($sellerOrder->items->pluck('id')->all());
+
         return [
             'order_number' => $order->order_number,
             'reference'    => $this->reference($order, $sellerOrder),
@@ -187,6 +189,7 @@ class DeliveryDocumentService
             'pickup'       => $pickup,
             'recipient'    => $this->recipient($order),
             'items'        => $sellerOrder->items->map(fn($i) => [
+                'exchange'   => !empty($markers[$i->id]['exchanged']) ? $markers[$i->id]['reference'] : null,
                 'name'       => $i->product_name ?? 'Product #' . $i->product_id,
                 'variant'    => $i->variant_label,
                 'quantity'   => (int) $i->quantity,
@@ -284,11 +287,13 @@ class DeliveryDocumentService
             ])->all(),
             'items_amount'    => (float) $complaint->items_amount,
             'shipping_payer'  => $complaint->shipping_payer,
-            'shipping_fee'    => $complaint->caseFee(),
+            'shipping_fee'    => $complaint->isSmartExchange() ? $complaint->clientFee() : $complaint->caseFee(),
             'refund_amount'   => (float) $complaint->refund_amount,
             // Exchange: cash the courier collects with the replacement, Intigo parcel
             'is_exchange'     => $complaint->isExchange(),
-            'collect_amount'  => $complaint->isExchange() ? $complaint->clientFee() : 0.0,
+            'collect_amount'  => $complaint->isExchange() ? $complaint->exchangeCod() : 0.0,
+            // Smart exchange: the part of that cash which is the price difference
+            'price_difference' => $complaint->isSmartExchange() ? (float) $complaint->exchange->price_difference : 0.0,
             'fee_size'        => $complaint->fee_size,
             'intigo_nid'      => $complaint->isExchange() ? $complaint->intigo_exchange_nid : $complaint->intigo_return_ref,
             // Cash on delivery: the courier pays the client back at pick-up

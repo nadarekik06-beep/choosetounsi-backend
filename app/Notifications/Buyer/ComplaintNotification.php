@@ -37,6 +37,8 @@ class ComplaintNotification extends BuyerNotification
         'exchange_in_transit', 'exchanged', 'exchange_failed', 'exchange_completed',
         // Returns policy v2
         'exchange_impossible', 'sent_back',
+        // Smart exchange
+        'fee_changed', 'replacement_changed', 'approved_again',
     ];
 
     public function __construct(public Complaint $complaint, public string $event)
@@ -54,6 +56,8 @@ class ComplaintNotification extends BuyerNotification
         return match ($this->event) {
             'seller_replied'      => $key . ':' . md5((string) $this->complaint->seller_note),
             'exchange_in_transit', 'exchange_failed' => $key . ':' . $this->complaint->intigo_exchange_nid,
+            // Each change of the amount or the replacement is its own message
+            'fee_changed', 'replacement_changed', 'approved_again' => $key . ':' . $this->complaint->events()->max('id'),
             default               => $key,
         };
     }
@@ -116,7 +120,7 @@ class ComplaintNotification extends BuyerNotification
         $key = "buyer_notifications.complaint.{$this->textKey()}.{$field}";
         if ($this->complaint->isExchange()) {
             // Exchange: "…_free" when the client pays nothing (the shop was at fault)
-            return $this->complaint->clientFee() <= 0 && \Illuminate\Support\Facades\Lang::has("{$key}_free") ? "{$key}_free" : $key;
+            return $this->complaint->exchangeCod() <= 0 && \Illuminate\Support\Facades\Lang::has("{$key}_free") ? "{$key}_free" : $key;
         }
         $cod = ($this->complaint->order?->payment_method ?? 'cod') === 'cod';
         return $cod && \Illuminate\Support\Facades\Lang::has("{$key}_cash") ? "{$key}_cash" : $key;
@@ -160,7 +164,7 @@ class ComplaintNotification extends BuyerNotification
             foreach ($this->complaint->items()->whereNotNull('replacement_label')->get() as $item) {
                 $rows[] = [__('buyer_notifications.complaint.replacement'), $item->replacement_label . ' × ' . $item->quantity];
             }
-            $rows[] = [__('buyer_notifications.complaint.to_pay_courier'), self::money($this->complaint->clientFee())];
+            $rows[] = [__('buyer_notifications.complaint.to_pay_courier'), self::money($this->complaint->exchangeCod())];
             if ($this->complaint->intigo_exchange_nid) {
                 $rows[] = [__('buyer_notifications.complaint.tracking'), $this->complaint->intigo_exchange_nid];
             }
@@ -190,7 +194,7 @@ class ComplaintNotification extends BuyerNotification
             'method'    => $complaint->refund_method ? __('buyer_notifications.complaint.methods.' . $complaint->refund_method) : '',
             'reference' => (string) $complaint->refund_reference,
             'days'      => Complaint::ESCALATION_WINDOW_DAYS,
-            'fee'       => self::money($complaint->clientFee()),
+            'fee'       => self::money($complaint->exchangeCod()),
             'tracking'  => (string) $complaint->intigo_exchange_nid,
             'cod'        => self::money($complaint->sent_back_cod),
             'inspection' => \Illuminate\Support\Str::limit((string) ($complaint->inspection_comment ?: $complaint->dispute_note), 200),
