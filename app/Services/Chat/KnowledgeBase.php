@@ -49,7 +49,7 @@ class KnowledgeBase
         // Arabizi texts (config/chatbot_kb_arabizi.php) replace the Arabic-script ones when the section has them
         $az = $lang === 'tn_arabizi' ? config("chatbot_kb_arabizi.{$topic}.{$section}") : null;
         if ($az && count($az['steps']) === count($data['steps'])) {
-            $values = $this->values('fr');
+            $values = $this->exchangeValues('tn_arabizi') + $this->values('fr');
             $intro  = strtr($az['intro'], $values);
             $steps  = array_map(fn (array $s) => ['title' => strtr($s[0], $values), 'description' => strtr($s[1], $values)], $az['steps']);
         }
@@ -145,7 +145,31 @@ class KnowledgeBase
             $values["{{$name}_commission}"] = $this->percentRange($plans[$key]['commission_min'], $plans[$key]['commission_max'], $lang);
         }
 
-        return $this->values[$lang] = $values;
+        return $this->values[$lang] = $values + $this->exchangeValues($lang);
+    }
+
+    /**
+     * The exchange sentences, from the admin settings: switched off, the fee,
+     * the window and whether a wrong or defective item is free of it.
+     * Sentences live in config('chatbot_kb.exchange_phrases').
+     */
+    private function exchangeValues(string $lang): array
+    {
+        $x = $this->facts->exchange();
+        $phrases = config("chatbot_kb.exchange_phrases.{$lang}") ?? config('chatbot_kb.exchange_phrases.en');
+        $fill = [
+            '{hours}' => (string) $x['window_hours'],
+            '{fee}'   => $this->money($x['exchange_fee'], $lang === 'tn_arabizi' ? 'fr' : $lang),
+        ];
+        $say = fn (string $key) => strtr($phrases[$x['enabled'] ? $key : "off_{$key}"] ?? '', $fill);
+
+        return [
+            '{exchange_time}'      => $say('time'),
+            '{exchange_delivered}' => $say('delivered'),
+            '{exchange_what}'      => $say('what'),
+            '{exchange_fees}'      => $say('fees') . ($x['enabled'] ? ' ' . $phrases[$x['waive_fee_seller_fault'] ? 'fault_free' : 'fault_paid'] : ''),
+            '{exchange_how}'       => $say('how'),
+        ];
     }
 
     private function productLimit(?int $max, string $lang): string

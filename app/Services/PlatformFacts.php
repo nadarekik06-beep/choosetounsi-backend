@@ -61,6 +61,12 @@ class PlatformFacts
         return (int) Complaint::COMPLAINT_WINDOW_HOURS;
     }
 
+    /** The exchange rules in force (admin "Exchanges" settings). */
+    public function exchange(): array
+    {
+        return app(\App\Services\Exchanges\ExchangeSettings::class)->publicInfo();
+    }
+
     /** Null until the real number is set in .env (D17_ACCOUNT_NUMBER). */
     public function d17AccountNumber(): ?string
     {

@@ -66,7 +66,8 @@ class SellerComplaintController extends Controller
 
     public function show(Request $request, $id)
     {
-        $complaint = Complaint::forSeller($request->user()->id)
+        // Smart exchanges only through /seller/exchanges: this payload carries the buyer's contact
+        $complaint = Complaint::forSeller($request->user()->id)->whereNull('exchange_flow')
             ->with(['user:id,name,email', 'order:id,order_number,total_amount,status,return_status,created_at,wilaya,address,' . Complaint::BUYER_ORDER_COLUMNS, 'refundTask'])
             ->findOrFail($id);
 
@@ -82,7 +83,7 @@ class SellerComplaintController extends Controller
     {
         $request->validate(['seller_note' => 'required|string|min:10|max:1000']);
 
-        $complaint = Complaint::forSeller($request->user()->id)->findOrFail($id);
+        $complaint = Complaint::forSeller($request->user()->id)->whereNull('exchange_flow')->findOrFail($id);
         if (!$complaint->sellerCanAct()) {
             return response()->json(['success' => false, 'message' => __('seller.complaint.locked')], 422);
         }
@@ -99,7 +100,7 @@ class SellerComplaintController extends Controller
     public function approve(Request $request, $id)
     {
         $request->validate(['seller_note' => 'nullable|string|max:1000']);
-        $complaint = Complaint::forSeller($request->user()->id)->findOrFail($id);
+        $complaint = Complaint::forSeller($request->user()->id)->whereNull('exchange_flow')->findOrFail($id);
 
         $c = $this->returns->sellerAccept($complaint, $request->user(), $request->seller_note);
 
@@ -113,7 +114,7 @@ class SellerComplaintController extends Controller
             'rejection_reason' => 'required|string|min:10|max:1000',
             'seller_note'      => 'nullable|string|max:1000',
         ]);
-        $complaint = Complaint::forSeller($request->user()->id)->findOrFail($id);
+        $complaint = Complaint::forSeller($request->user()->id)->whereNull('exchange_flow')->findOrFail($id);
 
         $c = $this->returns->sellerReject($complaint, $request->user(), $request->rejection_reason, $request->seller_note);
 
@@ -124,7 +125,7 @@ class SellerComplaintController extends Controller
     public function exchangeImpossible(Request $request, $id)
     {
         $request->validate(['reason' => 'required|string|min:10|max:500']);
-        $complaint = Complaint::forSeller($request->user()->id)->findOrFail($id);
+        $complaint = Complaint::forSeller($request->user()->id)->whereNull('exchange_flow')->findOrFail($id);
 
         $c = $this->returns->sellerMarkExchangeImpossible($complaint, $request->user(), $request->reason);
 
@@ -135,7 +136,7 @@ class SellerComplaintController extends Controller
     public function received(Request $request, $id)
     {
         $request->validate(['note' => 'nullable|string|max:1000']);
-        $complaint = Complaint::forSeller($request->user()->id)->findOrFail($id);
+        $complaint = Complaint::forSeller($request->user()->id)->whereNull('exchange_flow')->findOrFail($id);
 
         $c = $this->returns->received($complaint, $request->user(), 'seller', $request->note);
 
@@ -151,7 +152,7 @@ class SellerComplaintController extends Controller
             'photos'   => 'nullable|array|max:5',
             'photos.*' => 'image|mimes:jpeg,png,jpg,webp|max:5120',
         ]);
-        $complaint = Complaint::forSeller($request->user()->id)->findOrFail($id);
+        $complaint = Complaint::forSeller($request->user()->id)->whereNull('exchange_flow')->findOrFail($id);
 
         $c = $this->returns->inspect($complaint, $request->user(), 'seller', $request->result, $request->comment, array_values($request->file('photos') ?? []));
 
@@ -165,7 +166,7 @@ class SellerComplaintController extends Controller
             'conditions.*' => 'required|in:resaleable,damaged',
             'note'         => 'nullable|string|max:1000',
         ]);
-        $complaint = Complaint::forSeller($request->user()->id)->findOrFail($id);
+        $complaint = Complaint::forSeller($request->user()->id)->whereNull('exchange_flow')->findOrFail($id);
 
         $c = $this->returns->receive($complaint, $request->user(), 'seller', $request->conditions, $request->note);
 

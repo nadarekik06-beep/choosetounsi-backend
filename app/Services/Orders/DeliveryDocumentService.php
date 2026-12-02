@@ -305,10 +305,16 @@ class DeliveryDocumentService
         ];
     }
 
-    public function returnSlipPdf(\App\Models\Complaint $complaint): string
+    /** The exchange slip as its seller may see it: nothing that identifies or locates the client. */
+    public function sellerExchangeSlip(\App\Models\Complaint $complaint): array
+    {
+        return ['client' => null] + $this->returnSlip($complaint);
+    }
+
+    public function returnSlipPdf(\App\Models\Complaint $complaint, bool $forSeller = false): string
     {
         return $complaint->isExchange()
-            ? $this->render('pdf.exchange-slip', ['slip' => $this->returnSlip($complaint)], 'EXCHANGE ' . $complaint->reference)
+            ? $this->render('pdf.exchange-slip', ['slip' => $forSeller ? $this->sellerExchangeSlip($complaint) : $this->returnSlip($complaint)], 'EXCHANGE ' . $complaint->reference)
             : $this->render('pdf.return-slip', ['slip' => $this->returnSlip($complaint)], 'RETURN ' . $complaint->reference);
     }
 

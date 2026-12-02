@@ -130,6 +130,7 @@ class ExchangePresenter
 
     public static function seller(Complaint $c, bool $detail = false): array
     {
+        // Allow-list: no client name, phone, address or area. The delivery is Choose'Tounsi's business.
         $x = $c->exchange;
         $order = $c->order;
         $approvedOnce = $c->admin_decided_at !== null && !in_array($c->status, [Complaint::STATUS_REQUESTED, Complaint::STATUS_REJECTED, Complaint::STATUS_CANCELLED], true);
@@ -148,12 +149,11 @@ class ExchangePresenter
             'reason_type'   => $x->reason_type,
             'new_item'      => ['label' => $x->new_label, 'image_url' => $x->new_image_url, 'same_item' => $x->same_item, 'preparation_days' => $x->new_preparation_days],
             'old_item'      => ['label' => $x->old_label, 'image_url' => $x->old_image_url],
-            'client_name'   => $order ? strtok((string) ($c->user?->name ?? $order->guest_name ?? $order->recipient_name), ' ') : null,
-            'wilaya'        => $order?->wilaya,
             'can_prepare'        => $c->status === Complaint::STATUS_ADMIN_APPROVED,
             'awaiting_admin'     => $c->status === Complaint::STATUS_REQUESTED,
             'can_confirm_return' => $c->status === Complaint::STATUS_EXCHANGED,
             'can_report_problem' => in_array($c->status, [Complaint::STATUS_REQUESTED, Complaint::STATUS_ADMIN_APPROVED, Complaint::STATUS_EXCHANGE_PREPARING], true),
+            // A slip the admin attached by hand is only handed over when they chose to share it
             'slip_available'     => $approvedOnce,
             'tracking'           => $c->intigo_exchange_nid,
             'parcel_pending'     => $c->status === Complaint::STATUS_EXCHANGE_PREPARING,
@@ -247,6 +247,7 @@ class ExchangePresenter
             'exchange'       => $x->toArray() + [
                 'cod' => $x->cod(), 'seller_charge' => $x->sellerCharge(), 'stock_held' => $x->stockHeld(),
                 'live_stock' => $stock === null ? null : (int) $stock, 'has_slip' => $x->slip_path !== null,
+                'slip_shared' => (bool) $x->slip_shared,
             ],
             'client_address' => $documents->recipient($c->order),
             'seller_pickup'  => SellerPickup::for($c->seller, $c->seller_id),

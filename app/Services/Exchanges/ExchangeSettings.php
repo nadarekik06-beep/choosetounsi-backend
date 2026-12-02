@@ -33,6 +33,22 @@ class ExchangeSettings
         return $this->all()['enabled'];
     }
 
+    /** What any visitor may know: never the delivery company's price. */
+    public function publicInfo(): array
+    {
+        $s = $this->all();
+        $policy = app(\App\Services\Returns\ReturnPolicy::class)->enabled();
+        return [
+            'enabled'                => $s['enabled'],
+            'window_hours'           => $s['window_hours'],
+            'exchange_fee'           => $s['client_fee'],
+            'waive_fee_seller_fault' => $s['waive_fee_seller_fault'],
+            'refund_window_hours'    => (int) \App\Models\Complaint::COMPLAINT_WINDOW_HOURS,
+            'min_photos'             => $policy ? \App\Services\Returns\ReturnPolicy::MIN_PHOTOS : 1,
+            'max_photos'             => $policy ? \App\Services\Returns\ReturnPolicy::MAX_PHOTOS : 5,
+        ];
+    }
+
     public function update(array $values, ?int $adminId): array
     {
         $next = array_merge($this->all(), array_intersect_key($values, config('exchanges.defaults')));

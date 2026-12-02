@@ -28,6 +28,12 @@ class PlatformInfoController extends Controller
         ]);
     }
 
+    /** GET /api/exchange-info: the exchange rules in force, for the policy page and help texts. */
+    public function exchangeInfo(\App\Services\Exchanges\ExchangeSettings $settings): JsonResponse
+    {
+        return response()->json(['success' => true, 'data' => $settings->publicInfo()]);
+    }
+
     /** GET /api/checkout/payment-info */
     public function paymentInfo(): JsonResponse
     {

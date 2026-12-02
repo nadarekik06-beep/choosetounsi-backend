@@ -179,6 +179,54 @@ class ExchangeCatalog
         return ['basis' => $separate ? 'separate' : 'included', 'paid_m' => $paidM, 'seller_m' => $baseM + $funded];
     }
 
+    /**
+     * Orders with at least one line that can be exchanged right now, by the
+     * admin's window: what the general form offers, so it always agrees with
+     * the button on the item.
+     *
+     * @return array<int, array{id:int, order_number:string, delivered_at:string, hours_left:int}>
+     */
+    public function exchangeableOrders(\Illuminate\Database\Eloquent\Builder $orders): array
+    {
+        $settings = $this->settings->all();
+        if (!$settings['enabled']) {
+            return [];
+        }
+        $cut = now()->subHours($settings['window_hours']);
+
+        return $orders
+            ->whereHas('sellerOrders', fn ($so) => $so->where('status', 'delivered')->whereRaw('COALESCE(delivery_confirmed_at, updated_at) >= ?', [$cut]))
+            ->orderByDesc('id')->limit(30)->get()
+            ->map(function (Order $order) {
+                $ends = OrderItem::where('order_id', $order->id)->with(['sellerOrder', 'product'])->get()
+                    ->map(fn (OrderItem $line) => $this->eligibility($line))
+                    ->where('eligible', true)->pluck('window_ends_at');
+                if ($ends->isEmpty()) {
+                    return null;
+                }
+                $last = $ends->max();
+                $window = $this->settings->all()['window_hours'];
+                return [
+                    'id'           => $order->id,
+                    'order_number' => $order->order_number,
+                    'delivered_at' => $last->copy()->subHours($window)->toIso8601String(),
+                    'hours_left'   => max(1, (int) ceil(now()->diffInMinutes($last, false) / 60)),
+                ];
+            })->filter()->values()->all();
+    }
+
+    /** Is the admin's exchange window still open on this line's parcel? (no query) */
+    public function windowOpenFor(OrderItem $line): bool
+    {
+        $settings = $this->settings->all();
+        $parcel = $line->sellerOrder;
+        if (!$settings['enabled'] || !$parcel || $parcel->status !== 'delivered') {
+            return false;
+        }
+        $ends = $this->policy->deliveredAt($parcel)?->copy()->addHours($settings['window_hours']);
+        return $ends !== null && $ends->isFuture();
+    }
+
     // ── Candidates ──────────────────────────────────────────────────────────
 
     public function sellerIsActive(?int $sellerId): bool

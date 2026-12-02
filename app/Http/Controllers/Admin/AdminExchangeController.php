@@ -187,12 +187,14 @@ class AdminExchangeController extends Controller
     /** The delivery company's slip, attached by hand: the seller downloads it. */
     public function uploadSlip(Request $request, $id)
     {
-        $request->validate(['file' => 'required|file|mimes:pdf,jpg,jpeg,png,webp|max:5120']);
+        $request->validate(['file' => 'required|file|mimes:pdf,jpg,jpeg,png,webp|max:5120', 'share_with_seller' => 'nullable|boolean']);
         $c = $this->find($id);
         abort_unless(ExchangePresenter::adminActions($c)['upload_slip'], 422, 'A slip can only be attached while the exchange parcel is being handled.');
         $x = $c->exchange;
         $old = $x->slip_path;
-        $x->update(['slip_path' => $request->file('file')->store('exchange-slips', 'private'), 'slip_uploaded_at' => now()]);
+        $x->update(['slip_path' => $request->file('file')->store('exchange-slips', 'private'), 'slip_uploaded_at' => now(),
+            // A courier label shows the client's name, phone and address: private unless the admin says otherwise
+            'slip_shared' => $request->boolean('share_with_seller')]);
         if ($old) Storage::disk('private')->delete($old);
         $this->returns->event($c, 'exchange_slip_uploaded', $request->user(), 'admin', null);
         return $this->respond($c, 'Slip attached.');

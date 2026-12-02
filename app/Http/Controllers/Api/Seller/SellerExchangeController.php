@@ -18,7 +18,10 @@ use Illuminate\Support\Facades\Storage;
  *   POST /api/seller/exchanges/{id}/prepared  after the admin approval only
  *   POST /api/seller/exchanges/{id}/problem   e.g. the new item is no longer available
  *   POST /api/seller/exchanges/{id}/returned  the old item is back
- *   GET  /api/seller/exchanges/{id}/slip      the uploaded slip, else the exchange slip PDF
+ *   GET  /api/seller/exchanges/{id}/slip      the exchange slip PDF without any client details,
+ *                                             or the slip the admin attached AND chose to share
+ *
+ * Privacy: nothing here carries the client's name, phone or address.
  */
 class SellerExchangeController extends Controller
 {
@@ -32,7 +35,7 @@ class SellerExchangeController extends Controller
     public function index(Request $request)
     {
         $request->validate(['stage' => 'nullable|string|max:30']);
-        $query = $this->mine($request)->with(['exchange', 'order', 'user:id,name']);
+        $query = $this->mine($request)->with(['exchange', 'order']);
         if ($request->filled('stage') && ($status = ExchangePresenter::statusOf($request->stage))) {
             $query->where('status', $status);
         }
@@ -81,11 +84,11 @@ class SellerExchangeController extends Controller
         $c = $this->mine($request)->findOrFail($id);
         abort_unless(ExchangePresenter::seller($c)['slip_available'], 422, __('exchange.messages.no_slip'));
 
-        $path = $c->exchange->slip_path;
+        $path = $c->exchange->slip_shared ? $c->exchange->slip_path : null;
         if ($path && Storage::disk('private')->exists($path)) {
             return Storage::disk('private')->response($path, "CT-{$c->reference}." . pathinfo($path, PATHINFO_EXTENSION));
         }
-        return response($documents->returnSlipPdf($c), 200, [
+        return response($documents->returnSlipPdf($c, true), 200, [
             'Content-Type'        => 'application/pdf',
             'Content-Disposition' => "inline; filename=\"CT-{$c->reference}-exchange-slip.pdf\"",
         ]);
@@ -93,7 +96,7 @@ class SellerExchangeController extends Controller
 
     private function respond(Complaint $c, ?string $message = null)
     {
-        $c = $c->fresh(['exchange', 'order', 'user:id,name']);
+        $c = $c->fresh(['exchange', 'order']);
         return response()->json(['success' => true, 'message' => $message, 'data' => ExchangePresenter::seller($c, true)]);
     }
 }

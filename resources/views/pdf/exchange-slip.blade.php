@@ -108,6 +108,7 @@
                 <table>
                     <tr><td class="box-title ex">2 · Client : livrer, encaisser, reprendre l'ancien / Client</td></tr>
                     <tr><td class="box">
+                    @if ($c)
                         <div class="big" dir="{{ $dir($c['name']) }}">{{ $c['name'] ?? '—' }}</div>
                         <div><span class="label">Tél :</span> <b>{{ $c['phone'] ?? '—' }}</b>@if ($c['phone_secondary']) &nbsp;/&nbsp; <b>{{ $c['phone_secondary'] }}</b>@endif</div>
                         <div style="margin-top: 4pt;" dir="{{ $dir($c['address']) }}">{{ $c['address'] ?? '—' }}</div>
@@ -118,6 +119,10 @@
                                 <tr><td class="k"><span class="label">Repère</span></td><td dir="{{ $dir($c['notes']) }}">{{ $c['notes'] }}</td></tr>
                             </table>
                         @endif
+                    @else
+                        <div class="big">Coordonnées confiées au livreur</div>
+                        <div class="muted" style="margin-top: 4pt;">Les coordonnées du client sont gérées par CHOOSE'Tounsi et transmises au livreur.</div>
+                    @endif
                     </td></tr>
                 </table>
             </td>

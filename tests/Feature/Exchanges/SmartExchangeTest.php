@@ -697,6 +697,88 @@ class SmartExchangeTest extends TestCase
         $this->as($this->shop)->putJson('/api/admin/exchange-settings', ['client_fee' => 1])->assertForbidden();
     }
 
+    public function test_the_seller_never_sees_the_clients_contact_details(): void
+    {
+        $s = $this->scenario();
+        $c = $s['c'];
+        $this->admin($c, 'approve')->assertOk();
+        $secrets = [$s['order']->recipient_name, $s['order']->phone, '1 rue Test', 'Bab Bhar', $this->customer->email];
+        $assertClean = function (string $text, string $where) use ($secrets) {
+            foreach ($secrets as $secret) {
+                $this->assertStringNotContainsString((string) $secret, $text, "{$where} shows {$secret}");
+            }
+        };
+
+        $assertClean($this->as($this->shop)->getJson('/api/seller/exchanges')->assertOk()->getContent(), 'list');
+        $detail = $this->as($this->shop)->getJson("/api/seller/exchanges/{$c->id}")->assertOk();
+        $assertClean($detail->getContent(), 'detail');
+        $this->assertArrayNotHasKey('client_name', $detail->json('data'));
+        $this->assertArrayNotHasKey('wilaya', $detail->json('data'));
+        // The old complaint endpoints, which carry the buyer's contact, do not open a smart exchange
+        $this->as($this->shop)->getJson("/api/seller/complaints/{$c->id}")->assertNotFound();
+        $this->as($this->shop)->patchJson("/api/seller/complaints/{$c->id}/note", ['seller_note' => 'une note assez longue'])->assertNotFound();
+
+        $documents = app(\App\Services\Orders\DeliveryDocumentService::class);
+        $slip = view('pdf.exchange-slip', ['slip' => $documents->sellerExchangeSlip($c->fresh()), 'logo' => ''])->render();
+        $assertClean($slip, 'seller slip');
+        $this->assertStringContainsString($c->reference, $slip);
+        $this->assertStringContainsString('22 123 456', view('pdf.exchange-slip', ['slip' => $documents->returnSlip($c->fresh()), 'logo' => ''])->render(), 'the admin slip keeps it');
+
+        foreach (['requested', 'approved'] as $event) {
+            $n = new SellerExchangeNotification($c->fresh(), $event);
+            $assertClean(json_encode($n->toDatabase($this->shop), JSON_UNESCAPED_UNICODE), "bell {$event}");
+            $assertClean((string) $n->toMail($this->shop)->render(), "e-mail {$event}");
+        }
+
+        // A hand-attached courier label stays with the admin unless they share it
+        $upload = fn (array $extra) => $this->as($this->admin)->post("/api/admin/exchanges/{$c->id}/slip",
+            $extra + ['file' => UploadedFile::fake()->create('label.pdf', 12, 'application/pdf')], ['Accept' => 'application/json'])->assertOk();
+        $upload([])->assertJsonPath('data.exchange.slip_shared', false);
+        $generated = $this->as($this->shop)->get("/api/seller/exchanges/{$c->id}/slip")->assertOk();
+        $this->assertStringContainsString('exchange-slip.pdf', (string) $generated->headers->get('content-disposition'));
+        $upload(['share_with_seller' => 1])->assertJsonPath('data.exchange.slip_shared', true);
+        $shared = $this->as($this->shop)->get("/api/seller/exchanges/{$c->id}/slip")->assertOk();
+        $this->assertStringNotContainsString('exchange-slip.pdf', (string) $shared->headers->get('content-disposition'));
+    }
+
+    public function test_the_general_form_and_the_item_button_follow_the_exchange_window(): void
+    {
+        $old = $this->product($this->shop, 30);
+        $new = $this->product($this->shop, 40);
+        $order = $this->delivered([[$old, null, 1]]);
+        $line = $this->line($order);
+        DB::table('seller_orders')->where('id', $line->seller_order_id)->update(['delivery_confirmed_at' => now()->subHours(60), 'updated_at' => now()->subHours(60)]);
+        DB::table('orders')->where('id', $order->id)->update(['updated_at' => now()->subHours(60)]);
+        $form = fn () => $this->as($this->customer)->getJson('/api/client/complaints/eligible-orders')->assertOk()->json();
+        $button = fn () => $this->as($this->customer)->getJson("/api/client/orders/{$order->id}")->assertOk()->json('data.items.0.exchange_open');
+
+        $this->assertSame([], $form()['exchange']['orders']);
+        $this->assertFalse($button());
+
+        app(ExchangeSettings::class)->update(['window_hours' => 72], null);
+        $res = $form();
+        $this->assertNotContains($order->id, array_column($res['data'], 'id'), 'the refund window is unchanged');
+        $this->assertSame(48, $res['window_hours']);
+        $this->assertSame(72, $res['exchange']['window_hours']);
+        $this->assertSame([$order->id], array_column($res['exchange']['orders'], 'id'));
+        $this->assertTrue($button());
+        $this->getJson('/api/exchange-info')->assertOk()->assertJsonPath('data.window_hours', 72)->assertJsonPath('data.exchange_fee', 13);
+        $this->assertArrayNotHasKey('intigo_cost', $this->getJson('/api/exchange-info')->json('data'));
+        $this->submit($line, $new, null, 23)->assertCreated();
+        $this->assertSame([], $form()['exchange']['orders']);
+
+        // A shorter window than the refund one: refund still offered, exchange not
+        app(ExchangeSettings::class)->update(['window_hours' => 12], null);
+        $this->travel(CheckoutGuard::RECENT_SECONDS + 1)->seconds();
+        $old = $this->product($this->shop, 30);
+        $other = $this->delivered([[$old, null, 1]]);
+        DB::table('seller_orders')->where('order_id', $other->id)->update(['delivery_confirmed_at' => now()->subHours(20)]);
+        $res = $form();
+        $this->assertContains($other->id, array_column($res['data'], 'id'));
+        $this->assertNotContains($other->id, array_column($res['exchange']['orders'], 'id'));
+        $this->submit($this->line($other), $new, null, 23)->assertStatus(422)->assertJsonPath('code', 'window_closed');
+    }
+
     public function test_lang_files_of_the_exchange_match_in_the_three_languages(): void
     {
         $keys = fn (string $l) => array_keys(\Illuminate\Support\Arr::dot(require resource_path("lang/{$l}/exchange.php")));

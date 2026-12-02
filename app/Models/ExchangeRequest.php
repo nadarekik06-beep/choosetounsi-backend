@@ -39,6 +39,7 @@ class ExchangeRequest extends Model
         'credited_at'           => 'datetime',
         'seller_problem_at'     => 'datetime',
         'slip_uploaded_at'      => 'datetime',
+        'slip_shared'           => 'boolean',
         'whatsapp_sent_at'      => 'datetime',
         'whatsapp_count'        => 'integer',
     ];

@@ -110,6 +110,7 @@ Route::post('/ai/chat', [\App\Http\Controllers\Api\AiChatController::class, 'han
     ->middleware('throttle:20,1');
 Route::get('/seller-plans',          [\App\Http\Controllers\Api\PlatformInfoController::class, 'sellerPlans']);
 Route::get('/seller-landing',        [\App\Http\Controllers\Api\PlatformInfoController::class, 'sellerLanding']);
+Route::get('/exchange-info',         [\App\Http\Controllers\Api\PlatformInfoController::class, 'exchangeInfo']);
 Route::get('/checkout/payment-info', [\App\Http\Controllers\Api\PlatformInfoController::class, 'paymentInfo']);
 
 Route::post('/search/text',  [\App\Http\Controllers\Api\SearchController::class, 'searchText'])->middleware('store.cards');

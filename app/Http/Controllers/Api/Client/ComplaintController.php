@@ -93,6 +93,10 @@ class ComplaintController extends Controller
 
         return response()->json([
             'success'             => true,
+            // Refunds keep their own window (window_hours); exchanges follow the admin's setting
+            'exchange'            => app(\App\Services\Exchanges\ExchangeSettings::class)->publicInfo() + [
+                'orders' => app(\App\Services\Exchanges\ExchangeCatalog::class)->exchangeableOrders($this->ownedOrders($request)),
+            ],
             'window_hours'        => $windowHours,
             'window_days'         => (int) ceil($windowHours / 24),
             // One fee per shop parcel, at the largest size of the chosen lines

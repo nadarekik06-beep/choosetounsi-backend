@@ -33,6 +33,8 @@ class BuyerOrderItemResource extends JsonResource
             'return_state'         => $item->return_state,               // returned | partially_returned | null
             'is_returned'          => $item->return_state === 'returned',
             'exchange'             => $item->getAttributes()['exchange'] ?? null,
+            // The "Exchange" button follows the admin's window, like the general form
+            'exchange_open'        => app(\App\Services\Exchanges\ExchangeCatalog::class)->windowOpenFor($item),
             // As displayed to the buyer (delivery included); equal to the stored amounts on older orders
             'unit_price'           => $item->clientUnitPrice(),
             'total'                => $item->clientTotal(),

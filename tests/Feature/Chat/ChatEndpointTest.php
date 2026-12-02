@@ -254,7 +254,35 @@ class ChatEndpointTest extends TestCase
                 $this->assertStringNotContainsString($old, $text, "{$lang}: stale text {$old}");
             }
             $this->assertStringNotContainsString('{complaint_hours}', $text, "{$lang}: placeholder filled");
+            $this->assertStringNotContainsString('{exchange_', $text, "{$lang}: placeholder filled");
         }
+    }
+
+    /** The chatbot's exchange rules follow the admin settings, in every language and in arabizi. */
+    public function test_exchange_rules_in_the_chatbot_follow_the_admin_settings(): void
+    {
+        $settings = app(\App\Services\Exchanges\ExchangeSettings::class);
+        $say = function (string $lang) {
+            return json_encode((new \App\Services\Chat\KnowledgeBase(app(\App\Services\PlatformFacts::class), app(\App\Services\Chat\ActionFactory::class)))
+                ->answer('returns_complaints', 'file', $lang), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        };
+        $settings->update(['enabled' => true, 'client_fee' => 17, 'window_hours' => 72, 'waive_fee_seller_fault' => true], null);
+        foreach (['en' => 'same shop', 'fr' => 'même boutique', 'ar' => 'نفس المتجر', 'tn_arabizi' => 'nafs el boutique'] as $lang => $shop) {
+            $text = $say($lang);
+            foreach ([$shop, '72', '17'] as $expected) {
+                $this->assertStringContainsString($expected, $text, "{$lang}: {$expected}");
+            }
+            $this->assertSame(0, preg_match('/\{[a-z_]+\}/', $text), "{$lang}: every placeholder filled");
+        }
+        $this->assertStringContainsString('no exchange fee when the item is wrong', $say('en'));
+
+        $settings->update(['waive_fee_seller_fault' => false], null);
+        $this->assertStringContainsString('also applies when the item is wrong', $say('en'));
+
+        $settings->update(['enabled' => false], null);
+        $off = $say('en');
+        $this->assertStringContainsString('Exchanges are not available', $off);
+        $this->assertStringNotContainsString('17 DT', $off);
     }
     /**
      * Arabic / darija wallet questions (المحفظة, محفظة, رصيد, نشحن…) get the wallet answer
