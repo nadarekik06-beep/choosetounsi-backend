@@ -35,8 +35,8 @@ class ProductObserver
     {
         $this->notifyFavorites($product);
 
-        // New per-product threshold: the flags of the product/its variants follow it silently
-        if ($product->wasChanged('low_stock_threshold')) {
+        // New threshold, or "sur commande" switched: the flags of the product/its variants follow silently
+        if ($product->wasChanged(['low_stock_threshold', 'is_made_to_order'])) {
             $this->stockAlertService->syncProductFlags($product);
         }
 
@@ -69,7 +69,7 @@ class ProductObserver
         }
 
         if ($product->wasChanged('stock') && (int) $product->getOriginal('stock') <= 0 && (int) $product->stock > 0
-            && !$product->has_variants) {
+            && !$product->has_variants && !$product->isMadeToOrder()) {
             NotifyFavoriteWatchers::dispatch($product->id, 'back_in_stock');
         }
     }

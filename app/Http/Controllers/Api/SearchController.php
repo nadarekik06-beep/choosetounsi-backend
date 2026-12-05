@@ -243,7 +243,7 @@ class SearchController extends Controller
         $products = DB::table('products as p')
             ->select([
                 'p.id', 'p.name', 'p.slug', 'p.description', 'p.translations',
-                'p.price', 'p.stock', 'p.views', 'p.featured', 'p.seller_id',
+                'p.price', 'p.stock', 'p.views', 'p.featured', 'p.seller_id', 'p.is_made_to_order', 'p.preparation_days',
                 'c.name as category_name',      'c.slug as category_slug',
                 'c.name_fr as category_name_fr', 'c.name_ar as category_name_ar',
                 'sub.name as subcategory_name', 'sub.slug as subcategory_slug',
@@ -285,6 +285,8 @@ class SearchController extends Controller
             'description'      => $product->description,
             'price'            => $pricing['price'],
             'stock'            => (int)   $product->stock,
+            'is_made_to_order' => (bool)  $product->is_made_to_order,
+            'preparation_days' => $product->is_made_to_order ? (int) $product->preparation_days : null,
             'views'            => (int)   ($product->views ?? 0),
             'featured'         => (bool)  ($product->featured ?? false),
             'category_name'    => $product->category_name,

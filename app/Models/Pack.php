@@ -32,7 +32,7 @@ class Pack extends Model
         'is_approved'    => 'boolean',
     ];
 
-    protected $appends = ['image_url', 'savings', 'available_stock'];
+    protected $appends = ['image_url', 'savings', 'available_stock', 'is_made_to_order', 'preparation_days'];
 
     // ── Boot ──────────────────────────────────────────────────────────────
 
@@ -76,7 +76,7 @@ public function itemsWithDetails()
     return $this->hasMany(PackItem::class)
         ->orderBy('order')
         ->with([
-            'product:id,name,slug,price,is_active,is_approved',
+            'product:id,name,slug,price,is_active,is_approved,is_made_to_order,preparation_days',
             'product.primaryImage',
             // ← 'variant' REMOVED — pack items no longer have a single variant FK
         ]);
@@ -120,6 +120,19 @@ public function itemsWithDetails()
         }
         $m = $this->items->sum(fn ($i) => \App\Support\Millimes::of($i->product->price) * max(1, (int) $i->quantity));
         return \App\Support\Millimes::toFloat($m);
+    }
+
+    /** "Sur commande": at least one item is (only meaningful when items.product is loaded). */
+    public function getIsMadeToOrderAttribute(): bool
+    {
+        return $this->relationLoaded('items') && $this->items->contains(fn ($i) => (bool) $i->product?->isMadeToOrder());
+    }
+
+    /** The longest preparation time among its made-to-order items. */
+    public function getPreparationDaysAttribute(): ?int
+    {
+        if (!$this->is_made_to_order) return null;
+        return (int) $this->items->filter(fn ($i) => (bool) $i->product?->isMadeToOrder())->max(fn ($i) => $i->product->preparation_days);
     }
 
     /**

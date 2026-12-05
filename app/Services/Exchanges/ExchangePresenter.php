@@ -246,6 +246,8 @@ class ExchangePresenter
             'original_item'  => $c->getAttribute('complained_items')[0] ?? null,
             'exchange'       => $x->toArray() + [
                 'cod' => $x->cod(), 'seller_charge' => $x->sellerCharge(), 'stock_held' => $x->stockHeld(),
+                // Made to order: produced for the exchange, so no stock is held or needed
+                'replacement_made_to_order' => (bool) \App\Models\Product::withTrashed()->find($x->new_product_id)?->isMadeToOrder(),
                 'live_stock' => $stock === null ? null : (int) $stock, 'has_slip' => $x->slip_path !== null,
                 'slip_shared' => (bool) $x->slip_shared,
             ],

@@ -116,7 +116,7 @@ class FavoriteController extends Controller
             ->priceWith($product, PromotionService::basePrice($product, $variant), $variant?->id, $promotion);
         $price   = $pricing['price'];
 
-        $stock = $variant ? $variant->stock : $product->stock;
+        $stock = $product->orderableUnits($variant);
 
         $imageUrl = $this->resolveImageUrl($product, $variant);
 
@@ -143,6 +143,8 @@ class FavoriteController extends Controller
             'slug'            => $product->slug,
             'price'           => $price,
             'stock'           => $stock,
+            'is_made_to_order' => $product->isMadeToOrder(),
+            'preparation_days' => $product->isMadeToOrder() ? (int) $product->preparation_days : null,
             'image_url'       => $imageUrl,
             'variant_label'   => $variantLabel,
             'variant_options' => $variantOptions,

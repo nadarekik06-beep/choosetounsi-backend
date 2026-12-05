@@ -49,7 +49,7 @@ class DealsCatalog
         return Cache::remember('deals:packs:pv' . \App\Support\PricingCache::version() . ':' . app()->getLocale(), self::CACHE_SECONDS, function () {
             $packs = Pack::available()
                 ->with(['seller:id,name', 'items' => fn ($q) => $q->orderBy('order')->with([
-                    'product:id,name,slug,price,stock,category_id,seller_id,parcel_size', 'product.primaryImage',
+                    'product:id,name,slug,price,stock,category_id,seller_id,parcel_size,is_made_to_order,preparation_days', 'product.primaryImage',
                 ])])
                 ->orderByDesc('created_at')
                 ->limit(self::MAX_PACKS)
@@ -78,6 +78,8 @@ class DealsCatalog
                     ...(isset($shown['delivery_charge']) ? ['delivery_charge' => $shown['delivery_charge']] : []),
                     'items_count'       => $pack->items->count(),
                     'available_stock'   => $pack->available_stock,
+                    'is_made_to_order'  => $pack->is_made_to_order,
+                    'preparation_days'  => $pack->preparation_days,
                     'category_id'       => $category ? (int) $category : null,
                     'created_at'        => $pack->created_at?->toISOString(),
                     'seller'            => $pack->seller ? ['id' => $pack->seller->id, 'name' => $pack->seller->name]
@@ -88,6 +90,7 @@ class DealsCatalog
                         'product'  => $item->product ? [
                             'name'              => $item->product->name,
                             'primary_image_url' => $item->product->primary_image_url,
+                            'is_made_to_order'  => $item->product->isMadeToOrder(),
                         ] : null,
                     ])->values()->all(),
                 ];
@@ -178,7 +181,7 @@ class DealsCatalog
     private function plainCards(array $ids): array
     {
         if (!$ids) return [];
-        $products = Product::available()->whereIn('id', $ids)->where('stock', '>', 0)
+        $products = Product::available()->whereIn('id', $ids)->inStock()
             ->with(['primaryImage', 'seller:id,name'])
             ->orderByDesc('views')
             ->get();
@@ -200,6 +203,8 @@ class DealsCatalog
                 'primary_image_url' => $product->primary_image_url,
                 'variant_images'    => $variantImages,
                 'stock'             => $product->stock,
+                'is_made_to_order'  => $product->isMadeToOrder(),
+                'preparation_days'  => $product->isMadeToOrder() ? (int) $product->preparation_days : null,
                 'seller'            => $product->seller ? ['id' => $product->seller->id, 'name' => $product->seller->name] : null,
             ] + $pricing[$product->id];
         }

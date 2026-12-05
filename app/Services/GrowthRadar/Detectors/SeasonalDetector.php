@@ -40,7 +40,7 @@ class SeasonalDetector implements Detector
         $cards = [];
         foreach (array_slice($events, 0, (int) $cfg['max_cards'], true) as $id => $e) {
             $ev = $e['ev'];
-            $products = array_filter($ctx->products, fn ($p) => in_array($p['category_id'], $e['cats'], true) && !$p['promo_running'] && $p['stock'] > 0);
+            $products = array_filter($ctx->products, fn ($p) => in_array($p['category_id'], $e['cats'], true) && !$p['promo_running'] && (!empty($p['made_to_order']) || $p['stock'] > 0));
             if (!$products) continue;
             uasort($products, fn ($a, $b) => [$b['cur']['units'] + $b['prev']['units'], $b['cur']['views']] <=> [$a['cur']['units'] + $a['prev']['units'], $a['cur']['views']]);
             $products = array_slice($products, 0, 3, true);

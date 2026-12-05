@@ -91,7 +91,7 @@ class SubcategoryBar
         if ($need) {
             $latest = $visible()
                 ->whereIn('products.subcategory_id', $need)
-                ->where('products.stock', '>', 0)
+                ->where(fn ($q) => $q->where('products.stock', '>', 0)->orWhere('products.is_made_to_order', true))
                 ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('product_images as pi')->whereColumn('pi.product_id', 'products.id'))
                 ->groupBy('products.subcategory_id')
                 ->pluck(DB::raw('MAX(products.id) as pid'), 'products.subcategory_id');

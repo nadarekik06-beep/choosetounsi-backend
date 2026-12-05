@@ -583,6 +583,27 @@ class SmartExchangeTest extends TestCase
         $this->assertSame(2, count($this->intigo->calls['exchange']));
     }
 
+    public function test_made_to_order_counts_as_available_and_never_moves_stock(): void
+    {
+        $old = $this->product($this->shop, 30, false, 0);
+        $old->update(['is_made_to_order' => true, 'preparation_days' => 3]);
+        $new = $this->product($this->shop, 40, false, 0);
+        $new->update(['is_made_to_order' => true, 'preparation_days' => 5]);
+
+        $order = $this->delivered([[$old, null, 1]]);
+        $line = $this->line($order);
+        $this->assertSame(3, $line->preparation_days);
+        $this->assertSame(['p'], $this->offered($this->suggestions($line))[$new->id], 'offered with stock 0');
+
+        $c = $this->exchange($this->submit($line, $new, null, 23));
+        $this->admin($c, 'approve')->assertOk();
+        $this->assertNull(DB::table('exchange_requests')->where('complaint_id', $c->id)->value('stock_reserved_at'));
+        $this->assertSame(0, $this->stock($new));
+        $this->prepared($c)->assertOk();                    // nothing later needs a held unit
+        $this->assertSame(0, $this->stock($new));
+        $this->assertSame(0, $this->stock($old));
+    }
+
     public function test_quantity_can_be_partial(): void
     {
         $old = $this->product($this->shop, 30);

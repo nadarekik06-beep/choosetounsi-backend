@@ -187,7 +187,7 @@ public function index(Request $request)
             'description'       => 'nullable|string',
             'short_description' => 'nullable|string|max:500',
             'price'             => 'sometimes|required|numeric|min:0',
-            'stock'             => 'sometimes|required|integer|min:0',
+            'stock'             => (\App\Support\MadeToOrder::requested($request->all(), $product) ? 'sometimes|nullable' : 'sometimes|required') . '|integer|min:0',
             'category_id'       => 'sometimes|required|exists:categories,id',
             'subcategory_id'    => 'nullable|exists:subcategories,id',
             'is_active'         => 'sometimes|boolean',
@@ -202,6 +202,9 @@ public function index(Request $request)
             if ($request->has($field)) {
                 $fieldsToUpdate[$field] = $request->input($field);
             }
+        }
+        if (array_key_exists('stock', $fieldsToUpdate)) {
+            $fieldsToUpdate['stock'] = (int) $fieldsToUpdate['stock'];   // made to order, sent empty: 0
         }
         // An admin choosing the parcel size confirms it (it sets the delivery included in the displayed price)
         if ($request->has('parcel_size')) {

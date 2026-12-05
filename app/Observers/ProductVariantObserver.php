@@ -43,7 +43,8 @@ class ProductVariantObserver
         }
 
         // Buyers who favourited it: this variant is available again
-        if ((int) $variant->getOriginal('stock') <= 0 && (int) $variant->stock > 0 && $variant->is_active !== false) {
+        if ((int) $variant->getOriginal('stock') <= 0 && (int) $variant->stock > 0 && $variant->is_active !== false
+            && !$variant->product?->isMadeToOrder()) {
             \App\Jobs\NotifyFavoriteWatchers::dispatch((int) $variant->product_id, 'back_in_stock', (int) $variant->id);
         }
 

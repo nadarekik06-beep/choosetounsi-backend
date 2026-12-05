@@ -66,10 +66,15 @@ class OrderItem extends Model
         'commission_amount',
         'seller_amount',
         'plan_used',
+        // ── "Sur commande", frozen at checkout (NULL = normal line) ─────────
+        'preparation_days',
+        'stock_restored_at',
+        'stock_restored_reason',
     ];
 
     protected $casts = [
         'quantity'              => 'integer',
+        'preparation_days'      => 'integer',
         'returned_quantity'     => 'integer',
         'returned_amount'       => 'decimal:3',
         'returned_at'           => 'datetime',

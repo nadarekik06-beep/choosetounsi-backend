@@ -205,7 +205,7 @@ class BlackPepperController extends Controller
 
             $products = DB::table('products')
                 ->where($sellerCol, $sellerId)->whereNull('deleted_at')
-                ->where('is_approved', true)->where('stock', '>', 0)
+                ->where('is_approved', true)->where('is_made_to_order', false)->where('stock', '>', 0)
                 ->select('id', 'stock')->get();
 
             foreach ($products as $product) {
@@ -231,7 +231,7 @@ class BlackPepperController extends Controller
 
                 $urgentProduct = DB::table('products')
                     ->where($sellerCol, $sellerId)->whereNull('deleted_at')
-                    ->where('is_approved', true)->where('stock', '>', 0)
+                    ->where('is_approved', true)->where('is_made_to_order', false)->where('stock', '>', 0)
                     ->select('id', 'name', 'stock')->get()
                     ->filter(function ($p) use ($avgDailySales2) {
                         $daily = $avgDailySales2[$p->id]->daily_avg ?? 0;

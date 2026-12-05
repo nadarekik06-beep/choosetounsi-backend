@@ -27,7 +27,7 @@ class WarmAudienceDetector implements Detector
 
         $candidates = $this->candidates(array_keys($ctx->products));
         foreach ($ctx->products as $pid => $p) {
-            if ($p['promo_running'] || $p['stock'] < 1 || ($candidates[$pid] ?? 0) < $min) continue;
+            if ($p['promo_running'] || (empty($p['made_to_order']) && $p['stock'] < 1) || ($candidates[$pid] ?? 0) < $min) continue;
             $a = $this->audience->forProduct($ctx->sellerId, $pid);
             $n = count($a['eligible']);
             if ($n < $min) continue;

@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Model;
  */
 class SubcategoryBarObserver
 {
-    private const FIELDS = ['is_active', 'is_approved', 'category_id', 'subcategory_id', 'gender', 'deleted_at'];
+    private const FIELDS = ['is_active', 'is_approved', 'category_id', 'subcategory_id', 'gender', 'deleted_at', 'is_made_to_order'];
 
     public function saved(Model $model): void
     {

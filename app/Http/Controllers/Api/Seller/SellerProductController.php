@@ -54,6 +54,7 @@ class SellerProductController extends Controller
             $eff = '(CASE WHEN EXISTS (SELECT 1 FROM product_variants pv WHERE pv.product_id = products.id)
                           THEN (SELECT COALESCE(SUM(pv.stock),0) FROM product_variants pv WHERE pv.product_id = products.id AND pv.is_active = 1)
                           ELSE products.stock END)';
+            $query->where('is_made_to_order', false);   // never low / out of stock
             $request->input('stock_filter') === 'out'
                 ? $query->whereRaw("$eff <= 0")
                 : $query->whereRaw("$eff BETWEEN 0 AND 5"); // low = restock list: sold out + 1–5
@@ -239,7 +240,7 @@ $product->variant_rows = $product->variants->map(function ($v) use ($appUrl) {
                 'approved'     => $seller->products()->where('is_approved', true)->count(),
                 'pending'      => $seller->products()->where('is_approved', false)->count(),
                 'total_stock'  => (int) $seller->products()->sum('stock'),
-                'out_of_stock' => $seller->products()->where('stock', 0)->count(),
+                'out_of_stock' => $seller->products()->where('stock', 0)->where('is_made_to_order', false)->count(),
                 'total_views'  => (int) $seller->products()->sum('views'),
             ],
         ]);
@@ -281,7 +282,8 @@ $product->variant_rows = $product->variants->map(function ($v) use ($appUrl) {
     $request->validate([
         'name'        => 'required|string|max:255',
         'price'       => 'required|numeric|min:0',
-        'stock'       => 'required|integer|min:0',
+        // Made to order: stock means nothing, empty is stored as 0
+        'stock'       => (\App\Support\MadeToOrder::requested($request->all()) ? 'nullable' : 'required') . '|integer|min:0',
         'category_id' => 'required|exists:categories,id',
         'low_stock_threshold' => 'nullable|integer|min:1|max:50',
         // Parcel size for the courier (S = small, L = large, XL = extra large): sets the delivery price.
@@ -327,6 +329,7 @@ $product->variant_rows = $product->variants->map(function ($v) use ($appUrl) {
             'short_description' => $request->input('short_description'),
             'total_stock'       => $totalStock,
             'image_count'       => $imageCount,
+            'made_to_order'     => \App\Support\MadeToOrder::requested($request->all()),
         ]);
         if ($variantRows && isset($ruleErrors['stock'])) {
             $ruleErrors['variants'] = $ruleErrors['stock'];
@@ -347,7 +350,7 @@ $product->variant_rows = $product->variants->map(function ($v) use ($appUrl) {
                     'description'       => $request->description ?? null,
                     'short_description' => $request->short_description ?? null,
                     'price'             => $request->price,
-                    'stock'             => $request->stock,
+                    'stock'             => (int) $request->stock,
                     'category_id'       => $request->category_id,
                     'subcategory_id'    => $request->subcategory_id ?: null,
                     'is_active'         => $isActive,
@@ -492,7 +495,8 @@ $product->variant_rows = $product->variants->map(function ($v) use ($appUrl) {
                 'description'       => $request->description       ?? $product->description,
                 'short_description' => $request->short_description ?? $product->short_description,
                 'price'             => $request->price             ?? $product->price,
-                'stock'             => $request->stock             ?? $product->stock,
+                // Made to order with the field sent empty: 0 (the column is not nullable)
+                'stock'             => $request->stock ?? ($request->exists('stock') && \App\Support\MadeToOrder::requested($request->all(), $product) ? 0 : $product->stock),
                 'category_id'       => $request->category_id       ?? $product->category_id,
                 'subcategory_id'    => $request->subcategory_id    ?? $product->subcategory_id,
                 'is_active'         => $isActive,
@@ -959,7 +963,7 @@ $product->variant_rows = $product->variants->map(function ($v) use ($appUrl) {
             }
         }
 
-        if (!$product && $total <= 0) $errors[] = __('seller.product.variant_stock_required');
+        if (!$product && $total <= 0 && !\App\Support\MadeToOrder::requested($request->all())) $errors[] = __('seller.product.variant_stock_required');
 
         if ($errors) throw ValidationException::withMessages(['variants' => array_values(array_unique($errors))]);
     }

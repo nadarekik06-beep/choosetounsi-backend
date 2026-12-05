@@ -125,16 +125,16 @@ class ReturnPolicy
         }
         $variants = $product->variants->where('is_active', true);
         if ($variants->isEmpty()) {
-            return ['exchange_options' => [], 'exchange_same_product' => (int) $product->stock > 0, 'exchange_other_price' => false];
+            return ['exchange_options' => [], 'exchange_same_product' => $product->canSupply(1), 'exchange_other_price' => false];
         }
         $original = $line->variant_id ? $product->variants->firstWhere('id', (int) $line->variant_id) : null;
         $price    = $original ? $original->effective_price : (float) $line->unit_price;
 
         $options = SizeOrder::variants($variants
-            ->filter(fn($v) => (int) $v->stock > 0 && abs($v->effective_price - $price) < 0.0005))
-            ->map(fn($v) => ['id' => (int) $v->id, 'label' => $v->label ?: ('#' . $v->id), 'stock' => (int) $v->stock, 'current' => (int) $v->id === (int) $line->variant_id])
+            ->filter(fn($v) => $product->canSupply(1, $v) && abs($v->effective_price - $price) < 0.0005))
+            ->map(fn($v) => ['id' => (int) $v->id, 'label' => $v->label ?: ('#' . $v->id), 'stock' => $product->orderableUnits($v), 'current' => (int) $v->id === (int) $line->variant_id])
             ->values()->all();
-        $otherPrice = $variants->contains(fn($v) => (int) $v->stock > 0 && abs($v->effective_price - $price) >= 0.0005);
+        $otherPrice = $variants->contains(fn($v) => $product->canSupply(1, $v) && abs($v->effective_price - $price) >= 0.0005);
 
         return ['exchange_options' => $options, 'exchange_same_product' => false, 'exchange_other_price' => $otherPrice];
     }

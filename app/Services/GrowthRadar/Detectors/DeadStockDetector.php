@@ -22,7 +22,7 @@ class DeadStockDetector implements Detector
 
         foreach ($ctx->products as $pid => $p) {
             if ($ctx->isClaimed($pid) || $p['promo_running'] || $p['boost_running']) continue;
-            if ($p['stock'] < $cfg['min_stock'] || $p['listed_days'] < $cfg['days']) continue;
+            if (!empty($p['made_to_order']) || $p['stock'] < $cfg['min_stock'] || $p['listed_days'] < $cfg['days']) continue;
 
             $idle = $p['last_sale'] ? (int) $ctx->today->diffInDays(\Carbon\CarbonImmutable::parse($p['last_sale'], $ctx->today->tz)) : $p['listed_days'];
             if ($idle < $cfg['days']) continue;

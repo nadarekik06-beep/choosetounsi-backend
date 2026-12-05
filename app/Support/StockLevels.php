@@ -33,9 +33,10 @@ final class StockLevels
         return (int) ($shop ?? config('stock.low_stock_threshold', 2));
     }
 
-    public static function state(int $stock, int $threshold, bool $active = true): string
+    public static function state(int $stock, int $threshold, bool $active = true, bool $madeToOrder = false): string
     {
         if (!$active)              return self::INACTIVE;
+        if ($madeToOrder)          return self::OK;   // never low / out
         if ($stock <= 0)           return self::OUT;
         if ($stock <= $threshold)  return self::LOW;
         return self::OK;
@@ -68,8 +69,9 @@ final class StockLevels
         $threshold = self::threshold($product);
         $variants  = $product->relationLoaded('variants') ? $product->variants : $product->variants()->get();
         $basePrice = (float) $product->price;
+        $mto       = $product->isMadeToOrder();
 
-        $rows = SizeOrder::variants($variants->sortBy('id')->values())->map(function (ProductVariant $v) use ($threshold, $basePrice) {
+        $rows = SizeOrder::variants($variants->sortBy('id')->values())->map(function (ProductVariant $v) use ($threshold, $basePrice, $mto) {
             $options = $v->attributeOptions
                 ->sortBy(fn($o) => [optional($o->attribute)->slug === 'color' ? 0 : 1, optional($o->attribute)->slug, $o->id])
                 ->values()
@@ -88,7 +90,7 @@ final class StockLevels
                 'price'     => $price !== null && abs($price - $basePrice) > 0.0005 ? $price : null,
                 'sku'       => $v->sku ?: null,
                 'is_active' => (bool) $v->is_active,
-                'state'     => self::state((int) $v->stock, $threshold, (bool) $v->is_active),
+                'state'     => self::state((int) $v->stock, $threshold, (bool) $v->is_active, $mto),
             ];
         });
 
@@ -97,8 +99,9 @@ final class StockLevels
 
         return [
             'has_variants'     => $hasVariants,
+            'is_made_to_order' => $mto,
             'total'            => $total,
-            'state'            => self::state($total, $threshold),
+            'state'            => self::state($total, $threshold, true, $mto),
             'threshold'        => $threshold,
             'threshold_source' => $product->low_stock_threshold !== null ? 'product' : 'shop',
             'low_count'        => $rows->where('state', self::LOW)->count(),

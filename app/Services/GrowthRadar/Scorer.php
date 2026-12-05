@@ -62,7 +62,8 @@ class Scorer
                 $daily = $p['cur']['units'] / config('growth.window_days');
                 $idle = $p['listed_days'] >= $deadDays && $p['stock'] >= config('growth.dead_stock.min_stock')
                     && (!$p['last_sale'] || $ctx->today->diffInDays(\Carbon\CarbonImmutable::parse($p['last_sale'], $ctx->today->tz)) >= $deadDays);
-                if ($p['stock'] <= 0) $issues['out']++;
+                if (!empty($p['made_to_order'])) $healthy++;
+                elseif ($p['stock'] <= 0) $issues['out']++;
                 elseif ($idle) $issues['idle']++;
                 elseif ($daily > 0 && $p['stock'] / $daily < 7) $issues['low_cover']++;
                 else $healthy++;

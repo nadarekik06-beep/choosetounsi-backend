@@ -11,6 +11,7 @@ use App\Models\ComplaintItem;
 use App\Models\ExchangeRequest;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\Product;
 use App\Models\SellerAdjustment;
 use App\Models\User;
 use App\Notifications\Exchanges\AdminExchangeNotification;
@@ -297,6 +298,10 @@ class ExchangeService
         if ($x->stockHeld()) {
             return null;
         }
+        // Made to order: the new unit is produced for this exchange, nothing to hold
+        if (Product::withTrashed()->find($x->new_product_id)?->isMadeToOrder()) {
+            return null;
+        }
         try {
             app(OrderStock::class)->reserve($x->new_variant_id ? (int) $x->new_variant_id : null, (int) $x->new_product_id, $x->quantity, $x->new_label);
         } catch (InsufficientStock $e) {
@@ -326,6 +331,12 @@ class ExchangeService
     private function restockOld(Complaint $c, ExchangeRequest $x): ?array
     {
         if ($x->old_item_restocked_at || !$x->old_product_id) {
+            return null;
+        }
+        // Sold made to order: its stock was never taken, so the returned unit adds none
+        if (OrderStock::neverTaken($x->order_item_id ? (int) $x->order_item_id : null)) {
+            $x->update(['old_item_restocked_at' => now()]);
+            ComplaintItem::where('complaint_id', $c->id)->update(['restocked_quantity' => 0, 'restocked_at' => now()]);
             return null;
         }
         $variant = $x->old_variant_id && DB::table('product_variants')->where('id', $x->old_variant_id)->exists() ? (int) $x->old_variant_id : null;
@@ -492,7 +503,8 @@ class ExchangeService
                 'replacement_variant_id' => $choice['variant']?->id, 'replacement_label' => mb_substr($choice['label'], 0, 191),
             ]);
             $this->returns()->event($c, 'exchange_replacement_changed', $admin, 'admin', $note, ['from' => $from, 'to' => $choice['label']]);
-            if ($held) {
+            // An approved exchange holds the new choice (a made-to-order one held nothing before)
+            if ($held || $c->status === Complaint::STATUS_ADMIN_APPROVED) {
                 $stock[] = $this->reserve($x->fresh());
             }
             return $c->fresh();

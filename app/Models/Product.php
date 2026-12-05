@@ -231,7 +231,12 @@ class Product extends Model
     }
     public function scopeAvailable($query)      { return $query->where('is_approved', true)->where('is_active', true); }
     public function scopeFeatured($query)       { return $query->where('featured', true); }
-    public function scopeInStock($query)        { return $query->where('stock', '>', 0); }
+    /** Sellable as far as stock goes: units on the shelf, or made to order. */
+    public function scopeInStock($query)
+    {
+        return $query->where(fn ($q) => $q->where($q->qualifyColumn('stock'), '>', 0)
+            ->orWhere($q->qualifyColumn('is_made_to_order'), true));
+    }
     // ?gender=women|men: that gender plus unisex (rule lives in GenderResolver); anything else is ignored
     public function scopeForGender($query, ?string $gender)
     {
@@ -388,9 +393,38 @@ class Product extends Model
         return 'approved';
     }
 
+    // ── Stock rules (the only place that knows "made to order ignores stock") ──
+
+    public function isMadeToOrder(): bool
+    {
+        return (bool) $this->is_made_to_order;
+    }
+
+    /** Units one cart line may hold: the stock, or the per-line maximum when made to order. */
+    public function orderableUnits(?ProductVariant $variant = null): int
+    {
+        return $this->isMadeToOrder()
+            ? \App\Support\MadeToOrder::MAX_PER_LINE
+            : (int) ($variant ? $variant->stock : $this->stock);
+    }
+
+    /** The stock side only: can $quantity units be sold? */
+    public function canSupply(int $quantity, ?ProductVariant $variant = null): bool
+    {
+        return $this->isMadeToOrder() || (int) ($variant ? $variant->stock : $this->stock) >= $quantity;
+    }
+
+    /** Live (approved, active, variant active) and stock allows it. */
+    public function isPurchasable(int $quantity = 1, ?ProductVariant $variant = null): bool
+    {
+        return $this->is_approved && $this->is_active
+            && (!$variant || $variant->is_active)
+            && $this->canSupply($quantity, $variant);
+    }
+
     public function isAvailable(): bool
     {
-        return $this->is_approved && $this->is_active && $this->stock > 0;
+        return $this->isPurchasable();
     }
 
     public function syncActiveStatusFromVariants(): void
@@ -418,8 +452,8 @@ class Product extends Model
         return number_format($this->price, 3) . ' TND';
     }
 
-    public function isOutOfStock(): bool { return $this->stock <= 0; }
-    public function isLowStock(): bool   { return $this->stock > 0 && $this->stock < 10; }
+    public function isOutOfStock(): bool { return !$this->isMadeToOrder() && $this->stock <= 0; }
+    public function isLowStock(): bool   { return !$this->isMadeToOrder() && $this->stock > 0 && $this->stock < 10; }
 
     public function syncAttributeValues(array $data): void
     {

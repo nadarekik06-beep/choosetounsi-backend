@@ -653,7 +653,7 @@ class ReturnService
                 }
                 $key = 'p' . $product->id;
                 $need[$key] = ($need[$key] ?? 0) + (int) $quantities[$line->id];
-                if ($need[$key] > (int) $product->stock) {
+                if (!$product->canSupply($need[$key])) {
                     throw new ReturnException(__('messages.complaint.exchange_out_of_stock', ['item' => $line->product_name]));
                 }
                 $out[$line->id] = ['replacement_variant_id' => null, 'replacement_label' => $line->product_name];
@@ -671,7 +671,7 @@ class ReturnService
             }
             $key = 'v' . $variant->id;
             $need[$key] = ($need[$key] ?? 0) + (int) $quantities[$line->id];
-            if ($need[$key] > (int) $variant->stock) {
+            if (!$product->canSupply($need[$key], $variant)) {
                 throw new ReturnException(__('messages.complaint.exchange_out_of_stock', ['item' => $line->product_name . ($variant->label ? " — {$variant->label}" : '')]));
             }
             $out[$line->id] = ['replacement_variant_id' => $variant->id, 'replacement_label' => trim($line->product_name . ($variant->label ? " — {$variant->label}" : ''))];
@@ -691,6 +691,8 @@ class ReturnService
         foreach ($items as $item) {
             if ($item->replacement_reserved_at && !$item->replacement_released_at) continue;
             $productId = (int) DB::table('order_items')->where('id', $item->order_item_id)->value('product_id');
+            // Made to order: the replacement is produced for this claim, nothing to hold
+            if (\App\Models\Product::withTrashed()->find($productId)?->isMadeToOrder()) continue;
             try {
                 $stock->reserve($item->replacement_variant_id ? (int) $item->replacement_variant_id : null, $productId, (int) $item->quantity, (string) $item->replacement_label);
             } catch (\App\Exceptions\InsufficientStock $e) {
@@ -957,8 +959,12 @@ class ReturnService
             $condition = $conditions[$item->order_item_id];
             $item->condition = $condition;
             if ($condition === Complaint::CONDITION_RESALEABLE && !$item->restocked_at) {
-                $line = DB::table('order_items')->where('id', $item->order_item_id)->first(['product_id', 'variant_id']);
-                if ($line) {
+                $line = DB::table('order_items')->where('id', $item->order_item_id)->first(['product_id', 'variant_id', 'stock_restored_reason']);
+                if ($line && $line->stock_restored_reason === \App\Services\Orders\OrderStock::MADE_TO_ORDER) {
+                    // Sold made to order: its stock was never taken, so the returned unit adds none
+                    $item->restocked_quantity = 0;
+                    $item->restocked_at       = now();
+                } elseif ($line) {
                     $line->variant_id && DB::table('product_variants')->where('id', $line->variant_id)->exists()
                         ? DB::table('product_variants')->where('id', $line->variant_id)->increment('stock', $item->quantity)
                         : DB::table('products')->where('id', $line->product_id)->increment('stock', $item->quantity);

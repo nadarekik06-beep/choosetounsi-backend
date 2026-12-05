@@ -111,7 +111,7 @@ class CandidatePools
             ->where('p.is_approved', true)
             ->where('p.is_active', true)
             ->whereNull('p.deleted_at')
-            ->where(fn ($q) => $q->where('p.stock', '>', 0)->orWhereExists(fn ($v) => $v->select(DB::raw(1))
+            ->where(fn ($q) => $q->where('p.stock', '>', 0)->orWhere('p.is_made_to_order', true)->orWhereExists(fn ($v) => $v->select(DB::raw(1))
                 ->from('product_variants as v')
                 ->whereColumn('v.product_id', 'p.id')
                 ->where('v.is_active', true)

@@ -54,6 +54,7 @@ class ForecastService
                 'daily'          => $p['daily'],
                 'variants'       => $p['variants'],
                 'stock'          => $p['stock'],
+                'made_to_order'  => $p['made_to_order'] ?? false,
                 'price'          => $p['price'],
                 'prior'          => $this->priors->for($p['category_id'], $p['price'], $sellerId, $today),
                 'events'         => $this->calendar->forCategory($p['category_id'], $today),

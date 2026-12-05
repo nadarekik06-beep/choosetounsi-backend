@@ -160,32 +160,28 @@ class CartController extends Controller
                 ], 422);
             }
 
-            $available = $variant->stock;
+            $available = $product->orderableUnits($variant);
             $requested = $existingQty + $qty;
 
             if ($requested > $available) {
                 $canAdd = $available - $existingQty;
                 return response()->json([
                     'success'   => false,
-                    'message'   => $canAdd > 0
-                        ? __('messages.cart.can_add_more', ['count' => $canAdd, 'available' => $available, 'in_cart' => $existingQty])
-                        : __('messages.cart.all_stock_in_cart', ['available' => $available]),
+                    'message'   => $this->quantityRefusal($product, $canAdd, $available, $existingQty),
                     'available' => $available,
                     'in_cart'   => $existingQty,
                     'can_add'   => max(0, $canAdd),
                 ], 422);
             }
         } else {
-            $available = $product->stock;
+            $available = $product->orderableUnits();
             $requested = $existingQty + $qty;
 
             if ($requested > $available) {
                 $canAdd = $available - $existingQty;
                 return response()->json([
                     'success'   => false,
-                    'message'   => $canAdd > 0
-                        ? __('messages.cart.can_add_more', ['count' => $canAdd, 'available' => $available, 'in_cart' => $existingQty])
-                        : __('messages.cart.all_stock_in_cart', ['available' => $available]),
+                    'message'   => $this->quantityRefusal($product, $canAdd, $available, $existingQty),
                     'available' => $available,
                     'in_cart'   => $existingQty,
                     'can_add'   => max(0, $canAdd),
@@ -235,9 +231,8 @@ class CartController extends Controller
         }
 
         // Product rows: existing stock clamp logic
-        $available = $item->variant
-            ? $item->variant->stock
-            : $item->product->stock;
+        // Made to order: the per-line maximum, so a stock of 0 never removes the row
+        $available = $item->product->orderableUnits($item->variant);
 
         $requested = (int) $request->quantity;
 
@@ -275,6 +270,17 @@ class CartController extends Controller
             'success' => true,
             'data'    => ['items' => [], 'count' => 0, 'subtotal' => 0],
         ]);
+    }
+
+    /** Why the asked quantity doesn't fit: the stock, or (made to order) the per-line maximum. */
+    private function quantityRefusal(Product $product, int $canAdd, int $available, int $inCart): string
+    {
+        if ($product->isMadeToOrder()) {
+            return __('messages.cart.max_per_line', ['max' => $available]);
+        }
+        return $canAdd > 0
+            ? __('messages.cart.can_add_more', ['count' => $canAdd, 'available' => $available, 'in_cart' => $inCart])
+            : __('messages.cart.all_stock_in_cart', ['available' => $available]);
     }
 
     // ── Private: Pack store ────────────────────────────────────────────────────
@@ -318,7 +324,7 @@ class CartController extends Controller
                     ], 422);
                 }
 
-                if ($variant->stock < $item->quantity) {
+                if (!$item->product->canSupply($item->quantity, $variant)) {
                     return response()->json([
                         'success' => false,
                         'message' => __('messages.cart.item_variant_stock', ['product' => $item->product->name, 'variant' => $variant->label, 'stock' => $variant->stock]),
@@ -333,7 +339,7 @@ class CartController extends Controller
                     ], 422);
                 }
 
-                if ($item->product->stock < $item->quantity) {
+                if (!$item->product->canSupply($item->quantity)) {
                     return response()->json([
                         'success' => false,
                         'message' => __('messages.cart.item_stock', ['product' => $item->product->name]),
@@ -397,7 +403,7 @@ class CartController extends Controller
 
                     $qty = (int) $mine->quantity + (int) $row->quantity;
                     if (!$row->isPack()) {
-                        $stock = $row->variant ? (int) $row->variant->stock : (int) ($row->product->stock ?? 0);
+                        $stock = $row->product ? $row->product->orderableUnits($row->variant) : 0;
                         $qty   = max(1, min($qty, max($stock, (int) $mine->quantity)));
                     }
                     $mine->update(['quantity' => min($qty, 100)]);
@@ -472,7 +478,7 @@ private function safeSessionId(Request $request): ?string
         $ended     = \App\Services\Orders\OrderPricing::promotionEnded($item, $base);
  
         $imageUrl = $this->resolveImageUrl($product, $variant);
-        $stock    = $variant ? $variant->stock : $product->stock;
+        $stock    = $product->orderableUnits($variant);   // made to order: the per-line maximum
  
         $variantLabel   = null;
         $variantOptions = [];
@@ -512,6 +518,8 @@ private function safeSessionId(Request $request): ?string
             'promo_ended_price' => $ended ? $this->pricing->display($item->promo_price_snapshot, $product) : null,
             'quantity'         => $item->quantity,
             'stock'            => $stock,
+            'is_made_to_order' => $product->isMadeToOrder(),
+            'preparation_days' => $product->isMadeToOrder() ? (int) $product->preparation_days : null,
             'line_total'       => \App\Support\Millimes::toFloat(\App\Support\Millimes::of($price) * (int) $item->quantity),
             'image_url'        => $imageUrl,
             'variant_label'    => $variantLabel,
@@ -558,6 +566,8 @@ private function safeSessionId(Request $request): ?string
             'price'           => \App\Support\Millimes::toFloat($priceM),
             'quantity'        => max(1, (int) $item->quantity),
             'stock'           => 999, // checked per product at checkout
+            'is_made_to_order' => (bool) $pack?->is_made_to_order,
+            'preparation_days' => $pack?->preparation_days,
             'line_total'      => \App\Support\Millimes::toFloat($priceM * max(1, (int) $item->quantity)),
             'free_delivery'   => $chargeM === 0,
             'image_url'       => $imageUrl,

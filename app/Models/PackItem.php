@@ -45,7 +45,7 @@ class PackItem extends Model
     {
         $query = ProductVariant::where('product_id', $this->product_id)
             ->where('is_active', true)
-            ->where('stock', '>', 0)
+            ->when(!$this->product?->isMadeToOrder(), fn ($q) => $q->where('stock', '>', 0))
             ->with(['attributeOptions.attribute:id,slug,name,name_fr,name_ar,type']);
 
         if (!empty($this->allowed_variant_ids)) {
@@ -63,6 +63,11 @@ class PackItem extends Model
      */
     public function effectiveStock(): int
     {
+        // Made to order never limits the pack
+        if ($this->product?->isMadeToOrder()) {
+            return \App\Support\MadeToOrder::MAX_PER_LINE * max(1, (int) $this->quantity);
+        }
+
         $variants = $this->availableVariants();
 
         if ($variants->isEmpty()) {

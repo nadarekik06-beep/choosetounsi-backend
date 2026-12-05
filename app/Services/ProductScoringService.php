@@ -246,7 +246,7 @@ class ProductScoringService
         }
 
         $stock = $product->stock ?? 0;
-        if ($stock >= 1 && $stock <= self::LOW_STOCK_MAX) {
+        if (!($product->is_made_to_order ?? false) && $stock >= 1 && $stock <= self::LOW_STOCK_MAX) {
             $score += self::SCORE_LOW_STOCK;
         }
 

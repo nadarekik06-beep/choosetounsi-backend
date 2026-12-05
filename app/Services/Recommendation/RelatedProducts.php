@@ -171,7 +171,7 @@ class RelatedProducts
     {
         $query = DB::table('products as p')
             ->where('p.is_approved', true)->where('p.is_active', true)->whereNull('p.deleted_at')
-            ->where('p.stock', '>', 0)
+            ->where(fn ($q) => $q->where('p.stock', '>', 0)->orWhere('p.is_made_to_order', true))
             ->where('p.id', '!=', $source->id)
             ->where(fn ($q) => $this->whereSellerActive($q, 'p.seller_id'))
             ->select('p.id', 'p.seller_id', 'p.subcategory_id', 'p.gender', 'p.price', 'p.name', 'p.views', 'p.featured')
@@ -282,7 +282,7 @@ class RelatedProducts
         $position = array_flip($ids);
 
         return Product::available()
-            ->where('stock', '>', 0)
+            ->inStock()
             ->where(fn ($q) => $this->whereSellerActive($q, 'products.seller_id'))
             ->whereIn('id', $ids)
             ->with(['category:id,name,name_fr,name_ar,slug', 'primaryImage', 'seller:id,name',

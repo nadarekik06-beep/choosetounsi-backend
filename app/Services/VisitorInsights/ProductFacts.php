@@ -23,8 +23,8 @@ class ProductFacts
             ->where('p.seller_id', $sellerId)->whereNull('p.deleted_at')
             ->where('p.is_active', true)->where('p.is_approved', true)
             ->when($onlyIds !== null, fn ($q) => $q->whereIn('p.id', $onlyIds ?: [0]))
-            ->groupBy('p.id', 'p.name', 'p.slug', 'p.price', 'p.delivery_fee', 'p.stock', 'p.category_id', 'p.subcategory_id', 'p.created_at')
-            ->selectRaw('p.id, p.name, p.slug, p.price, p.delivery_fee, p.stock, p.category_id, p.subcategory_id, p.created_at, MIN(pi.image_path) as image')
+            ->groupBy('p.id', 'p.name', 'p.slug', 'p.price', 'p.delivery_fee', 'p.stock', 'p.is_made_to_order', 'p.category_id', 'p.subcategory_id', 'p.created_at')
+            ->selectRaw('p.id, p.name, p.slug, p.price, p.delivery_fee, p.stock, p.is_made_to_order, p.category_id, p.subcategory_id, p.created_at, MIN(pi.image_path) as image')
             ->get();
         if ($products->isEmpty()) return [];
         $ids = $products->pluck('id')->all();
@@ -51,9 +51,10 @@ class ProductFacts
                 'quality_score'   => $quality[$p->id]['score'] ?? null,
                 'quality_weakest' => $quality[$p->id]['weakest'] ?? null,
                 'reviews'         => (int) ($reviews[$p->id] ?? 0),
-                'stock'           => $v ? (int) $v->stock : (int) $p->stock,
+                // Made to order: never reported as a stock problem
+                'stock'           => $p->is_made_to_order ? \App\Support\MadeToOrder::MAX_PER_LINE : ($v ? (int) $v->stock : (int) $p->stock),
                 'variants'        => (int) ($v->total ?? 0),
-                'variants_out'    => (int) ($v->out_of_stock ?? 0),
+                'variants_out'    => $p->is_made_to_order ? 0 : (int) ($v->out_of_stock ?? 0),
                 'listed_days'     => (int) now()->diffInDays($p->created_at),
             ];
         }

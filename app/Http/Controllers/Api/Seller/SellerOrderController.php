@@ -146,8 +146,9 @@ $mappedItems = $sellerOrder->items->map(function ($item) use ($markers) {
                 'product_id'            => $item->product_id,
                 'product_name'          => $productName,
                 // "Sur commande": display only (the seller is not chased before the preparation time)
-                'is_made_to_order'      => (bool) $item->product?->is_made_to_order,
-                'preparation_days'      => $item->product?->is_made_to_order ? $item->product->preparation_days : null,
+                // The time frozen on the line at checkout; older orders read the product
+                'is_made_to_order'      => $item->preparation_days !== null || (bool) $item->product?->is_made_to_order,
+                'preparation_days'      => $item->preparation_days ?? ($item->product?->is_made_to_order ? $item->product->preparation_days : null),
                 'quantity'              => (int)   $item->quantity,          // kept (after refunded returns)
                 'ordered_quantity'      => $item->ordered_quantity,
                 'returned_quantity'     => (int) $item->returned_quantity,

@@ -81,7 +81,7 @@ class ProductListingRules
      * Field-keyed errors for a product being created.
      *
      * @param array{category_id: ?int, subcategory_id: ?int, short_description: ?string,
-     *              total_stock: int, image_count: int} $input
+     *              total_stock: int, image_count: int, made_to_order?: bool} $input
      */
     public static function creationErrors(array $input): array
     {
@@ -93,7 +93,7 @@ class ProductListingRules
         if ($issue = self::shortDescriptionIssue($input['short_description'] ?? null)) {
             $e['short_description'] = __("seller.product.rules.{$issue}", ['min' => self::SHORT_DESCRIPTION_MIN]);
         }
-        if ((int) ($input['total_stock'] ?? 0) < 1) {
+        if (empty($input['made_to_order']) && (int) ($input['total_stock'] ?? 0) < 1) {
             $e['stock'] = __('seller.product.rules.stock_min');
         }
         if ((int) ($input['image_count'] ?? 0) < 1) {
@@ -169,7 +169,7 @@ class ProductListingRules
                 'message' => 'No subcategory: the product is missing from subcategory pages and filters, and has no variants or attributes.',
                 'seller_note' => $note('missing_subcategory')];
         }
-        if ($stock <= 0) {
+        if ($stock <= 0 && !$product->isMadeToOrder()) {
             $out[] = ['code' => 'zero_stock', 'reason' => 'other',
                 'message' => 'Stock is 0: buyers see it as out of stock and cannot order it.',
                 'seller_note' => $note('zero_stock')];

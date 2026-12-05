@@ -25,7 +25,7 @@ class BusinessSignals
             ->leftJoin(DB::raw('(SELECT product_id, SUM(stock) AS stock, COUNT(*) AS n FROM product_variants
                                  WHERE is_active = 1 GROUP BY product_id) v'), 'v.product_id', '=', 'p.id')
             ->whereIn('p.id', $ids)
-            ->get(['p.id', 'p.stock', 'p.featured', 'v.stock as variant_stock', 'v.n as variants']);
+            ->get(['p.id', 'p.stock', 'p.featured', 'p.is_made_to_order', 'v.stock as variant_stock', 'v.n as variants']);
 
         $ratings = DB::table('reviews')->where('status', 'approved')->whereIn('product_id', $ids)
             ->groupBy('product_id')->selectRaw('product_id, AVG(rating) AS avg, COUNT(*) AS n')
@@ -42,7 +42,7 @@ class BusinessSignals
         foreach ($products as $p) {
             $stock = $p->variants ? (int) $p->variant_stock : (int) $p->stock;
             $out[$p->id] = [
-                'in_stock' => $stock > 0,
+                'in_stock' => $stock > 0 || (bool) $p->is_made_to_order,   // made to order: same boost
                 'rating'   => (float) ($ratings[$p->id]->avg ?? 0),
                 'reviews'  => (int) ($ratings[$p->id]->n ?? 0),
                 'sold'     => (int) ($sold[$p->id] ?? 0),

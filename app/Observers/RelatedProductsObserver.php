@@ -12,7 +12,7 @@ use App\Services\Recommendation\RelatedProducts;
  */
 class RelatedProductsObserver
 {
-    private const FIELDS = ['is_active', 'is_approved', 'category_id', 'subcategory_id', 'gender', 'price', 'name', 'seller_id'];
+    private const FIELDS = ['is_active', 'is_approved', 'category_id', 'subcategory_id', 'gender', 'price', 'name', 'seller_id', 'is_made_to_order'];
 
     public function saved(Product $product): void
     {

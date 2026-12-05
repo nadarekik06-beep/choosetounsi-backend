@@ -84,6 +84,10 @@ class StockAlertService
     private function evaluateSale(Product $product, ?ProductVariant $variant): bool
     {
         $item      = $variant ?? $product;
+        if ($product->isMadeToOrder()) {
+            $this->clear($item);   // made to order: never "low" or "out of stock"
+            return false;
+        }
         $stock     = (int) $item->stock;
         $threshold = StockLevels::threshold($product);
         $seller    = $product->seller;
@@ -107,6 +111,12 @@ class StockAlertService
         return false;
     }
 
+    private function clear($item): void
+    {
+        $this->release($item, 'last_low_stock_notified_at');
+        $this->release($item, 'last_out_of_stock_notified_at');
+    }
+
     // ── Edits / restocks (never alert) ───────────────────────────────────────
 
     /** The flags follow the current stock without alerting. */
@@ -114,6 +124,10 @@ class StockAlertService
     {
         try {
             $item      = $variant ?? $product;
+            if ($product->isMadeToOrder()) {
+                $this->clear($item);
+                return;
+            }
             $stock     = (int) $item->stock;
             $threshold = StockLevels::threshold($product);
 

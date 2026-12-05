@@ -191,11 +191,11 @@ class SellerReminderService
     /** Longest preparation time (business days) among the parcel's made-to-order items; 0 = none. */
     public function preparationDays(SellerOrder $parcel): int
     {
+        // The time frozen on the line at checkout; older orders read the product
         return (int) DB::table('order_items as oi')
-            ->join('products as p', 'p.id', '=', 'oi.product_id')
+            ->leftJoin('products as p', 'p.id', '=', 'oi.product_id')
             ->where('oi.seller_order_id', $parcel->id)
-            ->where('p.is_made_to_order', true)
-            ->max('p.preparation_days');
+            ->max(DB::raw('COALESCE(oi.preparation_days, CASE WHEN p.is_made_to_order = 1 THEN p.preparation_days END)'));
     }
 
     /**

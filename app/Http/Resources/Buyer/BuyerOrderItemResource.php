@@ -27,6 +27,9 @@ class BuyerOrderItemResource extends JsonResource
             'product_name'         => $item->product_name ?? $item->product?->getRawOriginal('name'),
             'variant_label'        => $item->displayVariantLabel(),
             'resolved_image_url'   => $item->displayImageUrl(),
+            // "Sur commande" as bought (frozen on the line); null/false on normal lines and older orders
+            'is_made_to_order'     => $item->preparation_days !== null,
+            'preparation_days'     => $item->preparation_days,
             'quantity'             => (int) $item->quantity,             // kept (after refunded returns)
             'ordered_quantity'     => (int) $item->ordered_quantity,     // as bought
             'returned_quantity'    => (int) ($item->getAttribute('returned_quantity') ?? 0),

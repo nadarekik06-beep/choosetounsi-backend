@@ -231,21 +231,21 @@ class ProductRetriever
             ->where('p.is_active', true)
             ->where('u.is_active', true)
             ->where(function ($q) {
-                $q->where('p.stock', '>', 0)->orWhereExists(function ($v) {
+                $q->where('p.stock', '>', 0)->orWhere('p.is_made_to_order', true)->orWhereExists(function ($v) {
                     $v->select(DB::raw(1))->from('product_variants as v')
                         ->whereColumn('v.product_id', 'p.id')
                         ->where('v.is_active', true)
                         ->where('v.stock', '>', 0);
                 });
             })
-            ->select('p.id', 'p.name', 'p.translations', 'p.slug', 'p.seller_id', 'p.price', 'p.views', 'p.gender', 'p.created_at', 'c.name as category_name', 'c.name_ar as category_name_ar', 'c.name_fr as category_name_fr', 'c.slug as category_slug', 'sc.slug as subcategory_slug')
+            ->select('p.id', 'p.name', 'p.translations', 'p.slug', 'p.seller_id', 'p.price', 'p.views', 'p.gender', 'p.created_at', 'p.is_made_to_order', 'p.preparation_days', 'c.name as category_name', 'c.name_ar as category_name_ar', 'c.name_fr as category_name_fr', 'c.slug as category_slug', 'sc.slug as subcategory_slug')
             ->selectRaw('(SELECT MIN(COALESCE(v.price_override, p.price)) FROM product_variants v
-                          WHERE v.product_id = p.id AND v.is_active = 1 AND v.stock > 0) AS variant_min')
+                          WHERE v.product_id = p.id AND v.is_active = 1 AND (v.stock > 0 OR p.is_made_to_order = 1)) AS variant_min')
             ->selectRaw('(SELECT v.id FROM product_variants v
-                          WHERE v.product_id = p.id AND v.is_active = 1 AND v.stock > 0
+                          WHERE v.product_id = p.id AND v.is_active = 1 AND (v.stock > 0 OR p.is_made_to_order = 1)
                           ORDER BY COALESCE(v.price_override, p.price), v.id LIMIT 1) AS variant_min_id')
             ->selectRaw('(SELECT COUNT(DISTINCT COALESCE(v.price_override, p.price)) FROM product_variants v
-                          WHERE v.product_id = p.id AND v.is_active = 1 AND v.stock > 0) AS variant_prices')
+                          WHERE v.product_id = p.id AND v.is_active = 1 AND (v.stock > 0 OR p.is_made_to_order = 1)) AS variant_prices')
             ->selectRaw("(SELECT AVG(r.rating) FROM reviews r WHERE r.product_id = p.id AND r.status = 'approved') AS rating")
             ->selectRaw("(SELECT COUNT(*) FROM reviews r WHERE r.product_id = p.id AND r.status = 'approved') AS rating_count");
 
@@ -382,7 +382,7 @@ class ProductRetriever
                     ->join('attribute_options as ao', 'ao.id', '=', 'vav.attribute_option_id')
                     ->join('attributes as a', 'a.id', '=', 'ao.attribute_id')
                     ->whereColumn('v.product_id', 'p.id')
-                    ->where('v.is_active', true)->where('v.stock', '>', 0)
+                    ->where('v.is_active', true)->where(fn ($s) => $s->where('v.stock', '>', 0)->orWhere('p.is_made_to_order', true))
                     ->where('a.slug', 'color')
                     ->where(function ($l) use ($words) {
                         foreach ($words as $word) {
@@ -408,7 +408,7 @@ class ProductRetriever
                 ->join('attribute_options as ao', 'ao.id', '=', 'vav.attribute_option_id')
                 ->join('attributes as a', 'a.id', '=', 'ao.attribute_id')
                 ->whereColumn('v.product_id', 'p.id')
-                ->where('v.is_active', true)->where('v.stock', '>', 0)
+                ->where('v.is_active', true)->where(fn ($s) => $s->where('v.stock', '>', 0)->orWhere('p.is_made_to_order', true))
                 ->whereIn('a.slug', ['size', 'shoe-size'])
                 ->whereIn('ao.value', $sizes);
         });
@@ -505,6 +505,8 @@ class ProductRetriever
                 'seller'       => $sellers[$r->seller_id] ?? null,
                 'rating'       => $r->rating !== null ? round((float) $r->rating, 1) : null,
                 'rating_count' => (int) $r->rating_count,
+                'is_made_to_order' => (bool) ($r->is_made_to_order ?? false),
+                'preparation_days' => !empty($r->is_made_to_order) ? (int) $r->preparation_days : null,
                 'flash_sale'   => $r->promo_type === 'flash_sale',
                 'flash_ends_at' => $r->promo_type === 'flash_sale' ? $r->promo_ends_at : null,
                 'gender'       => $gender,

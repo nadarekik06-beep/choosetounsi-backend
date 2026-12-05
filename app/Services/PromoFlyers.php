@@ -100,6 +100,7 @@ class PromoFlyers
                     'slug'           => $p['slug'],
                     'name'           => $p['name'],
                     'image'          => $p['primary_image_url'],
+                    'is_made_to_order' => (bool) ($p['is_made_to_order'] ?? false),
                     'final_price'    => (float) ($p['final_price'] ?? $p['price']),
                     'original_price' => (float) ($p['original_price'] ?? $p['price']),
                 ], $products),

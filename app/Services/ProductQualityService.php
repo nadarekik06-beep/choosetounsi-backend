@@ -53,7 +53,7 @@ class ProductQualityService
             ->whereNull('p.deleted_at')
             ->where('p.is_approved', true)
             ->when($onlyIds, fn ($q) => $q->whereIn('p.id', $onlyIds))
-            ->selectRaw("p.id, p.name, p.price, p.stock, p.description, p.short_description,
+            ->selectRaw("p.id, p.name, p.price, p.stock, p.is_made_to_order, p.description, p.short_description,
                          p.category_id, p.subcategory_id, " . \App\Support\Localization::sqlName('c') . " as category_name")
             ->get();
         if ($products->isEmpty()) return $this->memo[$memoKey] = [];
@@ -92,8 +92,9 @@ class ProductQualityService
                 'filled'      => $filled[$p->id] ?? [],
                 'required'    => $p->subcategory_id ? ($required[$p->subcategory_id] ?? collect()) : collect(),
                 'variants'    => (int) ($v->total ?? 0),
-                'variants_out'=> (int) ($v->out_of_stock ?? 0),
-                'stock'       => $v ? (int) $v->stock : (int) $p->stock,
+                // Made to order: nothing is ever out of stock
+                'variants_out'=> $p->is_made_to_order ? 0 : (int) ($v->out_of_stock ?? 0),
+                'stock'       => $p->is_made_to_order ? \App\Support\MadeToOrder::MAX_PER_LINE : ($v ? (int) $v->stock : (int) $p->stock),
             ]);
             $img = $primaryImages[$p->id] ?? null;
             $results[(int) $p->id] = [

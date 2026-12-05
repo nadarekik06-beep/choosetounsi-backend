@@ -375,6 +375,7 @@ class SellerDashboardController extends Controller
                     'p.name',
                     'p.price',
                     'p.stock',
+                    'p.is_made_to_order',
                     'p.is_active',
                     'p.views',
                     'c.name as category_name',
@@ -383,7 +384,7 @@ class SellerDashboardController extends Controller
                     DB::raw("SUM({$revenueExpr}) as total_revenue")
                 )
                 ->groupBy(
-                    'p.id', 'p.name', 'p.price', 'p.stock',
+                    'p.id', 'p.name', 'p.price', 'p.stock', 'p.is_made_to_order',
                     'p.is_active', 'p.views', 'c.name', 'pi.image_path'
                 )
                 ->orderByDesc('total_sales')
@@ -394,6 +395,7 @@ class SellerDashboardController extends Controller
                     'name'              => $r->name,
                     'price'             => (float) $r->price,
                     'stock'             => (int) $r->stock,
+                    'is_made_to_order'  => (bool) $r->is_made_to_order,
                     'is_active'         => (bool) $r->is_active,
                     'views'             => (int) $r->views,
                     'category_name'     => $r->category_name,

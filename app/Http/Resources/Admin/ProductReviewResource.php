@@ -199,7 +199,7 @@ class ProductReviewResource extends JsonResource
                 'price_override'  => $v->price_override !== null ? (float) $v->price_override : null,
                 'stock'           => (int) $v->stock,
                 'is_active'       => $v->is_active,
-                'availability'    => $this->availability((int) $v->stock, $threshold, $v->is_active),
+                'availability'    => $this->availability((int) $v->stock, $threshold, $v->is_active, $p->isMadeToOrder()),
                 'color_option_id' => $v->color_option_id,
                 'options'         => $options->map(fn($o) => [
                     'id'             => $o->id,
@@ -214,9 +214,10 @@ class ProductReviewResource extends JsonResource
         })->values()->all();
     }
 
-    private function availability(int $stock, int $threshold, bool $active = true): string
+    private function availability(int $stock, int $threshold, bool $active = true, bool $madeToOrder = false): string
     {
         if (!$active)            return 'inactive';
+        if ($madeToOrder)        return 'in_stock';
         if ($stock <= 0)         return 'out_of_stock';
         if ($stock <= $threshold) return 'low_stock';
         return 'in_stock';
@@ -237,7 +238,7 @@ class ProductReviewResource extends JsonResource
             'low_stock_variants'    => $v->where('availability', 'low_stock')->count(),
             'low_stock_threshold'   => $threshold,
             'stock_breakdown'       => StockLevels::breakdown($p),
-            'availability'          => $this->availability($totalStock, $threshold),
+            'availability'          => $this->availability($totalStock, $threshold, true, $p->isMadeToOrder()),
         ];
     }
 
@@ -525,8 +526,8 @@ class ProductReviewResource extends JsonResource
             [
                 'key'    => 'stock',
                 'label'  => 'Stock available',
-                'ok'     => $inventory['total_stock'] > 0,
-                'detail' => $inventory['total_stock'] . ' units',
+                'ok'     => $p->isMadeToOrder() || $inventory['total_stock'] > 0,
+                'detail' => $p->isMadeToOrder() ? 'Made to order' : $inventory['total_stock'] . ' units',
             ],
             [
                 'key'    => 'category',

@@ -153,7 +153,7 @@ class OrderPricing
         if ($qty < 1) {
             throw new PricingException(__('messages.checkout.product_unavailable'));
         }
-        $stock = $variant ? $variant->stock : $product->stock;
+        $stock = $product->orderableUnits($variant);
         if ($stock < $qty) {
             $label = $variant ? "\"{$product->name}\" ({$variant->label})" : "\"{$product->name}\"";
             throw new PricingException(__('messages.checkout.stock_requested', ['label' => $label, 'stock' => $stock, 'requested' => $qty]));
@@ -236,7 +236,7 @@ class OrderPricing
             $perPack   = max(1, (int) $packItem->quantity);
             $qty       = $perPack * $packQty;
             $stock     = $variant ? (int) $variant->stock : (int) $product->stock;
-            if ($stock < $qty) {
+            if (!$product->canSupply($qty, $variant)) {
                 throw new PricingException(__('messages.checkout.pack_product_stock', ['product' => $product->name, 'pack' => $pack->name, 'stock' => $stock]));
             }
             $unitOriginalM = Millimes::of(PromotionService::basePrice($product, $variant));
@@ -672,6 +672,8 @@ class OrderPricing
                             'promo_ended'         => false,
                             'promo_ended_price'   => null,
                             'coupon_applied'      => false,
+                            'is_made_to_order'    => ($l['preparation_days'] ?? null) !== null,
+                            'preparation_days'    => $l['preparation_days'] ?? null,
                         ];
                     }
                     $fee       = $l['included_fee_m'];
@@ -696,6 +698,8 @@ class OrderPricing
                         'promo_ended'         => (bool) ($l['promo_ended'] ?? false),
                         'promo_ended_price'   => isset($l['promo_ended_price_m']) ? $f($l['promo_ended_price_m'] + $fee) : null,
                         'coupon_applied'      => $l['discount_m'] > 0,
+                        'is_made_to_order'    => $l['product']->isMadeToOrder(),
+                        'preparation_days'    => $l['product']->isMadeToOrder() ? (int) $l['product']->preparation_days : null,
                     ];
                 }, self::mergePackLines($p['lines'])),
             ], $quote['parcels'])),
@@ -720,6 +724,10 @@ class OrderPricing
         $out = [];
         $packAt = [];
         foreach ($lines as $l) {
+            // "Sur commande": a pack line carries the longest preparation of its items in this parcel
+            if ($l['kind'] === 'pack') {
+                $l['preparation_days'] = $l['product']->isMadeToOrder() ? (int) $l['product']->preparation_days : null;
+            }
             if ($l['kind'] !== 'pack') {
                 $out[] = $l;
                 continue;
@@ -730,6 +738,9 @@ class OrderPricing
                 continue;
             }
             $i = $packAt[$l['cart_id']];
+            if ($l['preparation_days'] !== null) {
+                $out[$i]['preparation_days'] = max((int) ($out[$i]['preparation_days'] ?? 0), $l['preparation_days']);
+            }
             $out[$i]['unit_m']  += $l['unit_m'];
             $out[$i]['total_m'] += $l['total_m'];
             $out[$i]['included_fee_total_m'] += $l['included_fee_total_m'];

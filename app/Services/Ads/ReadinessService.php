@@ -50,7 +50,7 @@ class ReadinessService
 
         // ── Stock (sum of active variants when the product has any) ────────
         $stock = $this->totalStock($product);
-        $checks['stock'] = $this->check_('stock', $stock <= 0 ? 0.0 : ($stock < self::LOW_STOCK ? 0.5 : 1.0), $stock);
+        $checks['stock'] = $this->check_('stock', $stock <= 0 ? 0.0 : ($stock < self::LOW_STOCK ? 0.5 : 1.0), $product->isMadeToOrder() ? null : $stock);
         if ($stock <= 0) {
             $blockers[] = ['code' => 'out_of_stock', 'action' => 'restock'];
         } elseif ($stock < self::LOW_STOCK) {
@@ -117,6 +117,9 @@ class ReadinessService
     /** Stock buyers can actually order: the sum over active variants, else the product's own stock. */
     public function totalStock(Product $product): int
     {
+        if ($product->isMadeToOrder()) {
+            return \App\Support\MadeToOrder::MAX_PER_LINE;   // never out of / low on stock
+        }
         $variants = $product->activeVariants()->pluck('stock');
         return $variants->isNotEmpty() ? (int) $variants->sum() : (int) $product->stock;
     }

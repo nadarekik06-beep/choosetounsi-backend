@@ -94,7 +94,7 @@ class ProductController extends Controller
             $query->whereFinalPrice('<=', (float) $priceMax);
         }
         if (filter_var($request->query('in_stock'), FILTER_VALIDATE_BOOLEAN)) {
-            $query->where('stock', '>', 0);
+            $query->inStock();   // made to order counts as in stock
         }
         if ($attrs = $request->query('attrs')) {
             foreach ($attrs as $slug => $values) {
@@ -621,6 +621,7 @@ class ProductController extends Controller
         $rows = DB::table('products as p')
             ->select([
                 'p.id','p.name','p.slug','p.description','p.translations','p.price','p.stock',
+                'p.is_made_to_order','p.preparation_days',
                 'p.views','p.featured','p.is_pack','p.pack_quantity','p.pack_contents',
                 'c.name as category_name','c.slug as category_slug',
                 'c.name_fr as category_name_fr','c.name_ar as category_name_ar',
@@ -653,6 +654,8 @@ class ProductController extends Controller
                 'description'      => $p->description,
                 'price'            => $pricing[$p->id]['price'],
                 'stock'            => (int) $p->stock,
+                'is_made_to_order' => (bool) $p->is_made_to_order,
+                'preparation_days' => $p->is_made_to_order ? (int) $p->preparation_days : null,
                 'views'            => (int) ($p->views ?? 0),
                 'featured'         => (bool) ($p->featured ?? false),
                 'is_pack'          => (bool) $p->is_pack,

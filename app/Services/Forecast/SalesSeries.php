@@ -117,7 +117,7 @@ class SalesSeries
     {
         $products = DB::table('products')
             ->where('seller_id', $sellerId)->whereNull('deleted_at')
-            ->select('id', 'name', 'price', 'stock', 'category_id', 'is_active', 'is_approved', 'created_at')
+            ->select('id', 'name', 'price', 'stock', 'is_made_to_order', 'category_id', 'is_active', 'is_approved', 'created_at')
             ->orderBy('id')->get()->keyBy('id');
         if ($products->isEmpty()) return [];
 
@@ -129,6 +129,7 @@ class SalesSeries
                 'name'         => $p->name,
                 'price'        => (float) $p->price,
                 'stock'        => (int) $p->stock,
+                'made_to_order' => (bool) $p->is_made_to_order,
                 'category_id'  => (int) $p->category_id,
                 'live'         => (bool) $p->is_active && (bool) $p->is_approved,
                 'listed_since' => CarbonImmutable::parse($p->created_at, 'UTC')->tz($tz)->toDateString(),

@@ -533,7 +533,7 @@ class PromotionService
 
         return $promotions->map(function ($promo) use ($allColorImages, $pricing, $winners, $cardImages, $variants, $shops) {
             $products = $promo->products
-                ->filter(fn ($product) => $product->stock > 0
+                ->filter(fn ($product) => ($product->stock > 0 || $product->isMadeToOrder())
                     && ($winners[$product->id]->id ?? null) === $promo->id)
                 ->map(function ($product) use ($allColorImages, $pricing, $cardImages, $variants, $shops) {
                     $variantImages = [];
@@ -551,6 +551,8 @@ class PromotionService
                         'primary_image_url' => $product->primary_image_url,
                         'variant_images'    => $variantImages,
                         'stock'             => $product->stock,
+                        'is_made_to_order'  => $product->isMadeToOrder(),
+                        'preparation_days'  => $product->isMadeToOrder() ? (int) $product->preparation_days : null,
                         // Cards show the shop's name and pepper tier, not the account's personal name
                         'seller'            => $product->seller
                             ? ['id' => $product->seller->id, 'name' => $product->seller->name]

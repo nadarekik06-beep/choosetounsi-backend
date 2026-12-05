@@ -23,7 +23,7 @@ public function index(Request $request)
 
     $packs = Pack::where('seller_id', $seller->id)
         ->with(['items' => fn($q) => $q->with([   // ← 'items' not 'itemsWithDetails'
-            'product:id,name,slug,price',
+            'product:id,name,slug,price,is_made_to_order,preparation_days',
             'product.primaryImage',
             // no variant relation here either
         ])])
@@ -43,7 +43,7 @@ public function show(Request $request, int $id)
     $pack = Pack::where('seller_id', $request->user()->id)
         ->with([
             'items' => fn($q) => $q->orderBy('order')->with([
-                'product:id,name,slug,price,is_active,is_approved',
+                'product:id,name,slug,price,is_active,is_approved,is_made_to_order,preparation_days',
                 'product.primaryImage',
                 'product.variants' => fn($q) => $q
                     ->where('is_active', true)
@@ -316,6 +316,8 @@ public function show(Request $request, int $id)
                 'is_active'         => (bool) $p->is_active,
                 'is_approved'       => (bool) $p->is_approved,
                 'has_variants'      => $p->variants->isNotEmpty(),
+                'is_made_to_order'  => $p->isMadeToOrder(),
+                'preparation_days'  => $p->isMadeToOrder() ? $p->preparation_days : null,
                 'stock'             => $p->variants->isNotEmpty()
                     ? (int) $p->variants->sum('stock')
                     : (int) $p->stock,
@@ -414,7 +416,7 @@ public function show(Request $request, int $id)
         $items = $pack->relationLoaded('items')
             ? $pack->items
             : $pack->items()->with([
-                'product:id,name,slug,price,is_active,is_approved',
+                'product:id,name,slug,price,is_active,is_approved,is_made_to_order,preparation_days',
                 'product.primaryImage',
                 'product.variants' => fn($q) => $q
                     ->where('is_active', true)
@@ -445,9 +447,12 @@ public function show(Request $request, int $id)
                 ])
                 ->values();
 
-            $maxStock = $availableVariants->isNotEmpty()
-                ? $availableVariants->max('stock')
-                : ($item->product?->stock ?? 0);
+            // Made to order never limits the pack
+            $maxStock = $item->product?->isMadeToOrder()
+                ? \App\Support\MadeToOrder::MAX_PER_LINE * max(1, (int) $item->quantity)
+                : ($availableVariants->isNotEmpty()
+                    ? $availableVariants->max('stock')
+                    : ($item->product?->stock ?? 0));
 
             $units    = $item->quantity > 0
                 ? intdiv((int) $maxStock, (int) $item->quantity)
@@ -469,6 +474,8 @@ public function show(Request $request, int $id)
                     'price'             => (float) $item->product->price,
                     'primary_image_url' => $item->product->primary_image_url,
                     'has_variants'      => $allVariants->isNotEmpty(),
+                    'is_made_to_order'  => $item->product->isMadeToOrder(),
+                    'preparation_days'  => $item->product->isMadeToOrder() ? $item->product->preparation_days : null,
                 ] : null,
             ];
         })->values();

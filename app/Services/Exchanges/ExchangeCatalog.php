@@ -276,7 +276,8 @@ class ExchangeCatalog
         $base  = PromotionService::basePrice($product, $variant);
         $block = $this->pricing->priceWith($product, $base, $variant?->id, $promotion);
         $priceM = $same ? $ctx['reference']['paid_m'] : Millimes::of($block['final_price']);
-        $stock  = (int) ($variant ? $variant->stock : $product->stock);
+        // Made to order counts as available whatever its stored stock
+        $stock  = $product->orderableUnits($variant);
         $diffM  = $priceM - $ctx['reference']['paid_m'];
 
         $why = $stock < $ctx['quantity'] ? 'out_of_stock' : ($diffM < 0 ? 'lower_price' : null);
@@ -349,6 +350,7 @@ class ExchangeCatalog
         $qty = $ctx['quantity'];
         $products = $this->visibleProducts($ctx['seller_id'])
             ->where(fn ($q) => $q->where('stock', '>=', $qty)
+                ->orWhere('is_made_to_order', true)
                 ->orWhereHas('variants', fn ($v) => $v->where('is_active', true)->where('stock', '>=', $qty)))
             ->with(['variants' => fn ($q) => $q->where('is_active', true)->with('attributeOptions.attribute')])
             ->get();

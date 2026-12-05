@@ -98,7 +98,7 @@ class AdminPackController extends Controller
         $pack = Pack::with([
             'seller:id,name,email,plan,created_at',
             'items' => fn($q) => $q->orderBy('order')->with([
-                'product:id,name,slug,price,is_active,is_approved',
+                'product:id,name,slug,price,is_active,is_approved,is_made_to_order,preparation_days',
                 'product.primaryImage',
                 'product.variants' => fn($q) => $q
                     ->where('is_active', true)
@@ -234,7 +234,7 @@ class AdminPackController extends Controller
             $items = $pack->relationLoaded('items')
                 ? $pack->items
                 : $pack->items()->with([
-                    'product:id,name,slug,price,is_active,is_approved',
+                    'product:id,name,slug,price,is_active,is_approved,is_made_to_order,preparation_days',
                     'product.primaryImage',
                     'product.variants' => fn($q) => $q
                         ->where('is_active', true)
@@ -271,6 +271,8 @@ class AdminPackController extends Controller
                         'is_approved'       => $item->product->is_approved,
                         'primary_image_url' => $item->product->primary_image_url,
                         'has_variants'      => $allVariants->isNotEmpty(),
+                        'is_made_to_order'  => $item->product->isMadeToOrder(),
+                        'preparation_days'  => $item->product->isMadeToOrder() ? $item->product->preparation_days : null,
                     ] : null,
                 ];
             })->values();

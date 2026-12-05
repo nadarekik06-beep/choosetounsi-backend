@@ -47,6 +47,7 @@ return [
         'select_variant' => 'Veuillez choisir une variante.',
         'invalid_variant' => 'Variante invalide pour ce produit.',
         'can_add_more' => 'Vous pouvez encore ajouter :count article(s) (stock : :available, dans le panier : :in_cart).',
+        'max_per_line' => 'Vous pouvez commander au maximum :max unités de cet article sur commande.',
         'all_stock_in_cart' => 'Vous avez déjà tout le stock disponible (:available) dans votre panier.',
         'item_invalid_variant' => 'Variante invalide pour « :product ».',
         'item_variant_stock' => 'Stock insuffisant pour « :product » (:variant). Seulement :stock disponible(s).',

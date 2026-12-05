@@ -118,6 +118,7 @@ class ProductAlertService
     private function computeAlert($product, array $salesMap, Carbon $cutoffDate): array
     {
         $productId   = $product->id;
+        $madeToOrder = (bool) ($product->is_made_to_order ?? false);   // no stock signals
         $stock       = (int)($product->variant_stock ?? $product->stock ?? 0);
         $views       = (int)($product->views ?? 0);
         $createdAt   = $product->created_at
@@ -133,7 +134,7 @@ class ProductAlertService
         }
 
         // ── Guard: out of stock — different alert, not "low sales" ────────
-        if ($stock === 0) {
+        if ($stock === 0 && !$madeToOrder) {
             return $this->noAlert(); // out-of-stock already handled by Restock button
         }
 
@@ -168,7 +169,7 @@ class ProductAlertService
 
         // Signal 3: High stock with poor sales ratio
         $stockRatio    = $unitsSold > 0 ? ($stock / $unitsSold) : PHP_FLOAT_MAX;
-        $hasHighStock  = $stock > $this->highStockThreshold;
+        $hasHighStock  = !$madeToOrder && $stock > $this->highStockThreshold;
         $hasBadRatio   = $stockRatio > $this->stockSalesRatio;
 
         if ($hasHighStock && $hasBadRatio) {

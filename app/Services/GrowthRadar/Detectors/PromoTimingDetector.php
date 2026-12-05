@@ -22,7 +22,7 @@ class PromoTimingDetector implements Detector
         $t = $bench->traffic();
         if (!$t || $t['lift'] < $cfg['min_lift']) return [];
 
-        $candidates = array_filter($ctx->products, fn ($p) => !$ctx->isClaimed($p['id']) && !$p['promo_running'] && $p['stock'] >= 3 && $p['cur']['views'] >= 10);
+        $candidates = array_filter($ctx->products, fn ($p) => !$ctx->isClaimed($p['id']) && !$p['promo_running'] && (!empty($p['made_to_order']) || $p['stock'] >= 3) && $p['cur']['views'] >= 10);
         if (!$candidates) return [];
         uasort($candidates, fn ($a, $b) => $b['cur']['views'] <=> $a['cur']['views']);
         $p = reset($candidates);

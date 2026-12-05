@@ -240,7 +240,8 @@ class AdServer
             ->where(fn ($q) => $q->whereNull('s.start_at')->orWhere('s.start_at', '<=', now()))
             ->where(fn ($q) => $q->whereNull('s.end_at')->orWhere('s.end_at', '>', now()))
             ->where('p.is_approved', true)->where('p.is_active', true)->whereNull('p.deleted_at')
-            ->where(fn ($q) => $q->where(fn ($s) => $s->where('p.stock', '>', 0)->whereNotExists(fn ($v) => $v->select(DB::raw(1))
+            ->where(fn ($q) => $q->where('p.is_made_to_order', true)   // made to order is never out of stock
+                ->orWhere(fn ($s) => $s->where('p.stock', '>', 0)->whereNotExists(fn ($v) => $v->select(DB::raw(1))
                     ->from('product_variants as v')->whereColumn('v.product_id', 'p.id')->where('v.is_active', true)))
                 ->orWhereExists(fn ($v) => $v->select(DB::raw(1))->from('product_variants as v')
                     ->whereColumn('v.product_id', 'p.id')->where('v.is_active', true)->where('v.stock', '>', 0)))

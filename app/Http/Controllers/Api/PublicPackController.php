@@ -24,7 +24,7 @@ class PublicPackController extends Controller
             ->with([
                 'seller:id,name',
                 'items' => fn($q) => $q->orderBy('order')->with([
-                    'product:id,name,slug,price,seller_id,parcel_size',
+                    'product:id,name,slug,price,seller_id,parcel_size,is_made_to_order,preparation_days',
                     'product.primaryImage',
                 ]),
             ])
@@ -56,7 +56,7 @@ class PublicPackController extends Controller
             ->with([
                 'seller:id,name',
                 'items' => fn($q) => $q->orderBy('order')->with([
-                    'product:id,name,slug,price,stock,seller_id,parcel_size',
+                    'product:id,name,slug,price,stock,seller_id,parcel_size,is_made_to_order,preparation_days',
                     'product.primaryImage',
                     'product.variants' => fn($q) => $q
                         ->where('is_active', true)
@@ -91,6 +91,8 @@ class PublicPackController extends Controller
             // pack_price / original_price / savings / discount_percent as the client sees them
             ...app(\App\Services\Pricing\PricingService::class)->packClient($pack),
             'items_count'       => $pack->items->count(),
+            'is_made_to_order'  => $pack->is_made_to_order,
+            'preparation_days'  => $pack->preparation_days,
             'seller'            => $pack->seller ? [
                 'id'   => $pack->seller->id,
                 'name' => $pack->seller->name,
@@ -100,6 +102,8 @@ class PublicPackController extends Controller
                 'quantity' => $item->quantity,
                 'product'  => $item->product ? [
                     'name'              => $item->product->name,
+                    'is_made_to_order'  => $item->product->isMadeToOrder(),
+                    'preparation_days'  => $item->product->isMadeToOrder() ? $item->product->preparation_days : null,
                     'primary_image_url' => $item->product->primary_image_url,
                 ] : null,
             ])->values(),
@@ -123,6 +127,8 @@ class PublicPackController extends Controller
             ...app(\App\Services\Pricing\PricingService::class)->packClient($pack),
             'is_active'         => $pack->is_active,
             'items_count'       => $pack->items->count(),
+            'is_made_to_order'  => $pack->is_made_to_order,
+            'preparation_days'  => $pack->preparation_days,
             'seller'            => $pack->seller ? [
                 'id'   => $pack->seller->id,
                 'name' => $pack->seller->name,
@@ -140,7 +146,8 @@ class PublicPackController extends Controller
                 ->map(fn($v) => [
                     'id'             => $v->id,
                     'label'          => $v->label,
-                    'stock'          => $v->stock,
+                    // Made to order: the buyer is never limited by the stored stock
+                    'stock'          => $item->product->orderableUnits($v),
                     // The variant's own price as displayed (never the seller's base price)
                     'price_override' => $v->price_override !== null ? $pricing->display($v->price_override, $item->product) : null,
                     'option_map'     => $v->option_map,
@@ -161,6 +168,8 @@ class PublicPackController extends Controller
                     'price'             => $pricing->display($item->product->price, $item->product),
                     'primary_image_url' => $item->product->primary_image_url,
                     'has_variants'      => $allVariants->isNotEmpty(),
+                    'is_made_to_order'  => $item->product->isMadeToOrder(),
+                    'preparation_days'  => $item->product->isMadeToOrder() ? $item->product->preparation_days : null,
                 ] : null,
             ];
         })->values();

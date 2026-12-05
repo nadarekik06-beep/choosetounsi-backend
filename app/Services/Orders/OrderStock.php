@@ -3,6 +3,7 @@
 namespace App\Services\Orders;
 
 use App\Exceptions\InsufficientStock;
+use App\Models\Product;
 use App\Services\StockAlertService;
 use Illuminate\Support\Facades\DB;
 
@@ -19,6 +20,10 @@ use Illuminate\Support\Facades\DB;
  * the product. order_items.stock_restored_at is what makes release() idempotent:
  * a line is only ever given back while that column is empty, and the line row
  * is locked while it is checked and stamped.
+ *
+ * Made-to-order lines never move stock: checkout stamps them at creation with
+ * reason MADE_TO_ORDER (see lineColumns()), so release() and reclaim skip them
+ * and returns / exchanges ask neverTaken() before restocking.
  */
 class OrderStock
 {
@@ -26,6 +31,35 @@ class OrderStock
     public const RETURNED  = 'returned';
     /** Refused at the door, given back once the parcel is returned to the seller. */
     public const REFUSED   = 'refused';
+    /** Made-to-order line: no stock was ever taken. */
+    public const MADE_TO_ORDER = 'made_to_order';
+
+    /** order_items columns of a new line for this product ([] for a normal product). */
+    public static function lineColumns(Product $product): array
+    {
+        return $product->isMadeToOrder() ? [
+            'preparation_days'      => max(1, (int) $product->preparation_days),
+            'stock_restored_at'     => now(),
+            'stock_restored_reason' => self::MADE_TO_ORDER,
+        ] : [];
+    }
+
+    /** Did checkout skip the decrement for this order line? */
+    public static function neverTaken(?int $orderItemId): bool
+    {
+        return $orderItemId !== null && DB::table('order_items')->where('id', $orderItemId)
+            ->where('stock_restored_reason', self::MADE_TO_ORDER)->exists();
+    }
+
+    /** reserve() for one new line or replacement unit of $product: nothing for made to order. */
+    public function reserveFor(Product $product, ?int $variantId, int $qty, string $label): bool
+    {
+        if ($product->isMadeToOrder()) {
+            return false;
+        }
+        $this->reserve($variantId, (int) $product->id, $qty, $label);
+        return true;
+    }
 
     /**
      * Take $qty units for one line. Conditional decrement under a row lock: the

@@ -47,6 +47,7 @@ return [
         'select_variant' => 'يرجى اختيار أحد الخيارات.',
         'invalid_variant' => 'خيار غير صالح لهذا المنتج.',
         'can_add_more' => 'يمكنك إضافة :count قطعة أخرى فقط (المخزون: :available، في السلة: :in_cart).',
+        'max_per_line' => 'يمكنك طلب :max وحدة كحدّ أقصى من هذا المنتج المصنوع حسب الطلب.',
         'all_stock_in_cart' => 'لديك بالفعل كل الكمية المتوفرة (:available) في سلتك.',
         'item_invalid_variant' => 'خيار غير صالح لـ «:product».',
         'item_variant_stock' => 'المخزون غير كافٍ لـ «:product» (:variant). المتوفر :stock فقط.',

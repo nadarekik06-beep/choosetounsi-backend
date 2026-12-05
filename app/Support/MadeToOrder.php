@@ -10,6 +10,17 @@ class MadeToOrder
 {
     public const MIN_DAYS = 1;
     public const MAX_DAYS = 30;
+    /** Made-to-order lines are not limited by stock: the cart's global per-line maximum applies. */
+    public const MAX_PER_LINE = 100;
+
+    /** Is the product made to order once this request is applied? (partial edits keep the current flag) */
+    public static function requested(array $input, ?\App\Models\Product $current = null): bool
+    {
+        if (!array_key_exists('is_made_to_order', $input)) {
+            return (bool) $current?->is_made_to_order;
+        }
+        return filter_var($input['is_made_to_order'], FILTER_VALIDATE_BOOLEAN);
+    }
 
     public static function rules(): array
     {

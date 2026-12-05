@@ -360,6 +360,8 @@ final class ProductForecaster
         $safe  = (int) $in['safety_days'];
         $view  = ['current' => $stock, 'lead_time_days' => $lead, 'safety_days' => $safe,
                   'days_left' => null, 'stockout_date' => null, 'reorder_qty' => 0, 'reorder_by' => null];
+        // Made to order: no stock to run out of, to reorder or to sit idle
+        if (!empty($in['made_to_order'])) return ['current' => 0, 'made_to_order' => true] + $view;
         if (!$bucket) return $view;
 
         $share ??= 1.0;

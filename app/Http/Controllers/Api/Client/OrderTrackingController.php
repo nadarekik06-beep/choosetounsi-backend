@@ -164,6 +164,8 @@ class OrderTrackingController extends Controller
                 'items'           => $order->items->where('seller_order_id', $so->id)->values()->map(fn ($i) => [
                     'name'     => $i->product_name,
                     'variant'  => $i->variant_label,
+                    'is_made_to_order' => $i->preparation_days !== null,
+                    'preparation_days' => $i->preparation_days,
                     'quantity' => (int) $i->quantity,
                     'total'    => round((float) ($i->net_total ?? $i->total ?? 0) + $i->includedFeeTotal(), 3),
                     'image'    => $this->imageUrl($i->image_url),

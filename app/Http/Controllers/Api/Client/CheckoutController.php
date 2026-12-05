@@ -454,10 +454,11 @@ class CheckoutController extends Controller
             'included_fee_total'          => Millimes::toDecimal($line['included_fee_total_m']),
             'display_unit_price'          => Millimes::toDecimal($line['unit_m'] + $line['included_fee_m']),
             'display_original_unit_price' => Millimes::toDecimal($line['original_unit_m'] + $line['included_fee_m']),
-        ]);
+        ] + OrderStock::lineColumns($product));
 
-        $this->orderStock->reserve($variant?->id, $product->id, $qty, $this->stockLabel($product, $variant));
-        $soldLines[] = ['product_id' => (int) $product->id, 'variant_id' => $variant ? (int) $variant->id : null];
+        if ($this->orderStock->reserveFor($product, $variant?->id, $qty, $this->stockLabel($product, $variant))) {
+            $soldLines[] = ['product_id' => (int) $product->id, 'variant_id' => $variant ? (int) $variant->id : null];
+        }
     }
 
     /**
@@ -510,10 +511,11 @@ class CheckoutController extends Controller
             'commission_amount'     => Millimes::toDecimal($c['commission_amount_m']),
             'seller_amount'         => Millimes::toDecimal($c['seller_amount_m']),
             'plan_used'             => $c['plan_used'],
-        ]);
+        ] + OrderStock::lineColumns($product));
 
-        $this->orderStock->reserve($variant?->id, $product->id, $qty, $this->stockLabel($product, $variant));
-        $soldLines[] = ['product_id' => (int) $product->id, 'variant_id' => $variant ? (int) $variant->id : null];
+        if ($this->orderStock->reserveFor($product, $variant?->id, $qty, $this->stockLabel($product, $variant))) {
+            $soldLines[] = ['product_id' => (int) $product->id, 'variant_id' => $variant ? (int) $variant->id : null];
+        }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

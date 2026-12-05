@@ -117,7 +117,7 @@ class BlackDailyNotify extends Command
 
                 $atRisk = DB::table('products')
                     ->where($sellerCol, $sellerId)->whereNull('deleted_at')
-                    ->where('is_approved', true)->where('stock', '>', 0)
+                    ->where('is_approved', true)->where('is_made_to_order', false)->where('stock', '>', 0)
                     ->select('id', 'name', 'stock')->get()
                     ->filter(function ($p) use ($avgSales) {
                         $daily = $avgSales[$p->id]->daily_avg ?? 0;

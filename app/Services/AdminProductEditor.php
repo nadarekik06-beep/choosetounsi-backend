@@ -318,10 +318,12 @@ class AdminProductEditor
         $source->loadMissing(['seller.sellerApplication', 'images', 'attributeValues.attribute']);
         $seller = $source->seller;
 
+        $stockRule = $source->isMadeToOrder() ? 'nullable|integer|min:0' : 'required|integer|min:1';
+
         $validator = validator(['groups' => $groups], [
             'groups'               => 'required|array|min:1|max:10',
             'groups.*.name'        => 'required|string|min:3|max:255',
-            'groups.*.stock'       => 'required|integer|min:1|max:1000000',
+            'groups.*.stock'       => "{$stockRule}|max:1000000",
             'groups.*.price'       => 'nullable|numeric|gt:0|max:9999999',
             'groups.*.image_ids'   => 'required|array|min:1|max:' . self::GALLERY_MAX,
             'groups.*.image_ids.*' => 'integer|distinct',
@@ -379,7 +381,7 @@ class AdminProductEditor
                     'description'         => $source->getRawOriginal('description'),
                     'short_description'   => $source->getRawOriginal('short_description'),
                     'price'               => isset($g['price']) && $g['price'] !== '' && $g['price'] !== null ? round((float) $g['price'], 3) : $source->price,
-                    'stock'               => (int) $g['stock'],
+                    'stock'               => (int) ($g['stock'] ?? 0),
                     'delivery_fee'        => $source->delivery_fee,
                     'parcel_size'         => $source->parcel_size ?? \App\Support\ParcelSize::DEFAULT,
                     'is_made_to_order'    => (bool) $source->is_made_to_order,
@@ -501,6 +503,10 @@ class AdminProductEditor
     /** $creating: admin "Add product" — the shared creation rules (ProductListingRules) apply too. */
     private function validate(Product $product, array $data, array $uploads, bool $creating = false): void
     {
+        // Made to order: stock is optional (empty = 0), for the product and its variants
+        $madeToOrder = \App\Support\MadeToOrder::requested($data, $product->exists ? $product : null);
+        $stockPresence = $madeToOrder ? 'nullable' : 'required';
+
         $validator = validator($data, [
             'name'              => 'required|string|max:255',
             'slug'              => ['nullable', 'string', 'max:255', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/'],
@@ -508,7 +514,7 @@ class AdminProductEditor
             'short_description' => 'nullable|string|max:500',
             'description'       => 'nullable|string|max:20000',
             'price'             => 'required|numeric|gt:0|max:9999999',
-            'stock'             => 'required|integer|min:0|max:1000000',
+            'stock'             => "{$stockPresence}|integer|min:0|max:1000000",
             'category_id'       => 'required|integer|exists:categories,id',
             'subcategory_id'    => 'nullable|integer|exists:subcategories,id',
             'is_active'         => 'required|boolean',
@@ -528,7 +534,7 @@ class AdminProductEditor
             'variants.*.key'            => 'required|string|max:40|distinct',
             'variants.*.option_ids'     => 'required|array|min:1',
             'variants.*.option_ids.*'   => 'integer',
-            'variants.*.stock'          => 'required|integer|min:0|max:1000000',
+            'variants.*.stock'          => "{$stockPresence}|integer|min:0|max:1000000",
             'variants.*.price_override' => 'nullable|numeric|gt:0|max:9999999',
             'variants.*.sku'            => 'nullable|string|max:100',
             'variants.*.is_active'      => 'required|boolean',
@@ -553,7 +559,7 @@ class AdminProductEditor
             'variants.*.sku'   => 'variant SKU',
         ]);
 
-        $validator->after(function ($v) use ($product, $data, $uploads, $creating) {
+        $validator->after(function ($v) use ($product, $data, $uploads, $creating, $madeToOrder) {
             if ($v->errors()->isNotEmpty()) return;
             $this->validateCatalog($v, $data);
             $this->validateVariants($v, $data, $product);
@@ -582,14 +588,15 @@ class AdminProductEditor
             if ($creating) {
                 $variants   = collect($data['variants']);
                 $totalStock = $variants->isNotEmpty()
-                    ? (int) $variants->filter(fn($r) => !empty($r['is_active']))->sum(fn($r) => (int) $r['stock'])
-                    : (int) $data['stock'];
+                    ? (int) $variants->filter(fn($r) => !empty($r['is_active']))->sum(fn($r) => (int) ($r['stock'] ?? 0))
+                    : (int) ($data['stock'] ?? 0);
                 $rules = ProductListingRules::creationErrors([
                     'category_id'       => (int) $data['category_id'],
                     'subcategory_id'    => !empty($data['subcategory_id']) ? (int) $data['subcategory_id'] : null,
                     'short_description' => $data['short_description'] ?? null,
                     'total_stock'       => $totalStock,
                     'image_count'       => ProductImages::countAfter($data['images']),
+                    'made_to_order'     => $madeToOrder,
                 ]);
                 // Same keys the editor UI renders (variant stock lives in the Variants tab)
                 $keys = ['images' => 'images.gallery', 'stock' => $variants->isNotEmpty() ? 'variants' : 'stock'];
@@ -705,7 +712,7 @@ class AdminProductEditor
             'description'       => ($data['description'] ?? null) !== '' ? ($data['description'] ?? null) : null,
             'short_description' => ($data['short_description'] ?? null) !== '' ? ($data['short_description'] ?? null) : null,
             'price'             => round((float) $data['price'], 3),
-            'stock'             => (int) $data['stock'],
+            'stock'             => (int) ($data['stock'] ?? 0),
             'category_id'       => (int) $data['category_id'],
             'subcategory_id'    => !empty($data['subcategory_id']) ? (int) $data['subcategory_id'] : null,
             'is_active'         => (bool) $data['is_active'],
@@ -771,7 +778,7 @@ class AdminProductEditor
         foreach ($rows as $row) {
             $variant = !empty($row['id']) ? $existing->get((int) $row['id']) : null;
             $attrs = [
-                'stock'          => (int) $row['stock'],
+                'stock'          => (int) ($row['stock'] ?? 0),
                 'price_override' => isset($row['price_override']) && $row['price_override'] !== '' && $row['price_override'] !== null
                     ? round((float) $row['price_override'], 3) : null,
                 'sku'            => trim((string) ($row['sku'] ?? '')) ?: null,

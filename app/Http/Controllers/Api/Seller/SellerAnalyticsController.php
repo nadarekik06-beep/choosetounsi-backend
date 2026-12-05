@@ -241,6 +241,7 @@ class SellerAnalyticsController extends Controller
                 p.slug,
                 p.price,
                 p.stock,
+                p.is_made_to_order,
                 p.views,
                 p.is_active,
                 p.is_approved,
@@ -250,7 +251,7 @@ class SellerAnalyticsController extends Controller
                 COUNT(DISTINCT oi.order_id)              as total_orders,
                 COALESCE(AVG({$totalExpr}), 0)           as avg_order_value
             ")
-            ->groupBy('p.id', 'p.name', 'p.slug', 'p.price', 'p.stock',
+            ->groupBy('p.id', 'p.name', 'p.slug', 'p.price', 'p.stock', 'p.is_made_to_order',
                       'p.views', 'p.is_active', 'p.is_approved', 'c.name')
             ->orderByDesc('total_revenue')
             ->limit(50)
@@ -261,6 +262,7 @@ class SellerAnalyticsController extends Controller
                 'slug'           => $r->slug,
                 'price'          => (float)$r->price,
                 'stock'          => (int)$r->stock,
+                'is_made_to_order' => (bool)$r->is_made_to_order,
                 'views'          => (int)$r->views,
                 'is_active'      => (bool)$r->is_active,
                 'is_approved'    => (bool)$r->is_approved,
@@ -289,9 +291,10 @@ class SellerAnalyticsController extends Controller
 
         // ── Stock health ───────────────────────────────────────────────────
         $stockHealth = [
-            'healthy'   => $products->where('stock', '>', 10)->count(),
-            'low_stock' => $products->whereBetween('stock', [1, 10])->count(),
-            'out'       => $products->where('stock', 0)->count(),
+            // Made to order is never low or out
+            'healthy'   => $products->filter(fn ($p) => $p['is_made_to_order'] || $p['stock'] > 10)->count(),
+            'low_stock' => $products->where('is_made_to_order', false)->whereBetween('stock', [1, 10])->count(),
+            'out'       => $products->where('is_made_to_order', false)->where('stock', 0)->count(),
         ];
 
         return response()->json([

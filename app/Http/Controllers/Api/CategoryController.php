@@ -32,9 +32,9 @@ class CategoryController extends Controller
             ->whereHas('activeProducts')
             ->with([
                 'activeProducts' => function ($query) {
-                    $query->where('stock', '>', 0)
+                    $query->inStock()
                           ->with(['primaryImage'])
-                          ->select(['id', 'category_id', 'name', 'slug', 'price', 'stock'])
+                          ->select(['id', 'category_id', 'name', 'slug', 'price', 'stock', 'is_made_to_order', 'preparation_days'])
                           ->orderByDesc('created_at')
                           ->limit(4);
                 },
@@ -130,7 +130,7 @@ class CategoryController extends Controller
 
         // ─── In stock ─────────────────────────────────────────────────────
         if (filter_var($request->query('in_stock'), FILTER_VALIDATE_BOOLEAN)) {
-            $query->where('stock', '>', 0);
+            $query->inStock();   // made to order counts as in stock
         }
 
         // ─── Attribute filters ─────────────────────────────────────────────

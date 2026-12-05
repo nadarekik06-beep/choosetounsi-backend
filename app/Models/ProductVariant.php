@@ -92,9 +92,11 @@ class ProductVariant extends Model
         return $query->where('is_active', true);
     }
 
+    /** Sellable as far as stock goes: units on the shelf, or a made-to-order product. */
     public function scopeInStock($query)
     {
-        return $query->where('stock', '>', 0);
+        return $query->where(fn ($q) => $q->where($q->qualifyColumn('stock'), '>', 0)
+            ->orWhereHas('product', fn ($p) => $p->where('is_made_to_order', true)));
     }
 
     // ── Accessors ──────────────────────────────────────────────────────────
@@ -231,6 +233,6 @@ class ProductVariant extends Model
 
     public function isAvailable(): bool
     {
-        return $this->is_active && $this->stock > 0;
+        return $this->is_active && ($this->stock > 0 || (bool) $this->product?->isMadeToOrder());
     }
 }
