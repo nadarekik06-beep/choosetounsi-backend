@@ -151,7 +151,7 @@ class ReturnService
 
                 // One parcel = one Intigo bill, at the largest size it holds
                 $size = \App\Support\ParcelSize::largest(
-                    DB::table('products')->whereIn('id', $group->pluck('product_id'))->pluck('parcel_size')->all() ?: ['S']
+                    DB::table('products')->whereIn('id', $group->pluck('product_id'))->pluck('parcel_size')->all() ?: [\App\Support\ParcelSize::DEFAULT]
                 );
                 $settings = app(\App\Services\Delivery\DeliverySettings::class);
 
@@ -245,7 +245,7 @@ class ReturnService
             $amount += Millimes::of($this->deliveryRefundPreview((int) $soId, $group, $quantities,
                 $resolution !== Complaint::RESOLUTION_EXCHANGE && $this->sellerAtFault($complaintType, $payer)));
             $size = \App\Support\ParcelSize::largest(
-                DB::table('products')->whereIn('id', $group->pluck('product_id'))->pluck('parcel_size')->all() ?: ['S']
+                DB::table('products')->whereIn('id', $group->pluck('product_id'))->pluck('parcel_size')->all() ?: [\App\Support\ParcelSize::DEFAULT]
             );
             $fee = $payer === 'client' ? $settings->afterSaleReturnFee($size) : 0;
             $items  += $amount;
@@ -264,7 +264,7 @@ class ReturnService
             $exchangeFee = 0;
             foreach ($lines->groupBy(fn ($l) => $l->seller_order_id ?? 0) as $group) {
                 $size = \App\Support\ParcelSize::largest(
-                    DB::table('products')->whereIn('id', $group->pluck('product_id'))->pluck('parcel_size')->all() ?: ['S']
+                    DB::table('products')->whereIn('id', $group->pluck('product_id'))->pluck('parcel_size')->all() ?: [\App\Support\ParcelSize::DEFAULT]
                 );
                 $exchangeFee += $payer === 'client' ? $settings->exchangeFee($size) : 0;
             }

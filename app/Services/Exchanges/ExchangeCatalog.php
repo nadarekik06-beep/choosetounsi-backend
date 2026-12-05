@@ -173,7 +173,7 @@ class ExchangeCatalog
         } else {
             // Bought without the fee inside the price (older order, or the seller was in separate mode):
             // add the fee of its size so both sides are compared the same way
-            $paidM = $baseM + $this->pricing->feeM($line->parcel_size ?: ($line->product ? $this->pricing->sizeOf($line->product) : 'S'));
+            $paidM = $baseM + $this->pricing->feeM($line->parcel_size ?: ($line->product ? $this->pricing->sizeOf($line->product) : \App\Support\ParcelSize::DEFAULT));
         }
 
         return ['basis' => $separate ? 'separate' : 'included', 'paid_m' => $paidM, 'seller_m' => $baseM + $funded];

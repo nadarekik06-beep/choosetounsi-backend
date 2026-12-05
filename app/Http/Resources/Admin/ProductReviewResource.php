@@ -389,7 +389,7 @@ class ProductReviewResource extends JsonResource
             'uses_platform_default' => true,
             'delivery_included'   => !$separate,
             ...($separate ? ['delivery_fee_mode' => 'separate'] : []),
-            'parcel_size'         => $p->parcel_size ?? 'S',
+            'parcel_size'         => $p->parcel_size ?? \App\Support\ParcelSize::DEFAULT,
             // false: the size was never chosen by the seller or an admin (older products got S)
             'parcel_size_confirmed'    => $p->parcelSizeConfirmed(),
             'parcel_size_confirmed_at' => optional($p->parcel_size_confirmed_at)->toISOString(),

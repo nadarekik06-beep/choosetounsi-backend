@@ -85,7 +85,7 @@ class AdminProductEditor
                 'pack_contents'     => $product->pack_contents,
                 'featured'          => (bool) $product->featured,
                 'occasions'         => $product->occasions,
-                'parcel_size'       => $product->parcel_size ?? 'S',
+                'parcel_size'       => $product->parcel_size ?? \App\Support\ParcelSize::DEFAULT,
                 'is_made_to_order'  => (bool) $product->is_made_to_order,
                 'preparation_days'  => $product->preparation_days,
                 // Browsing gender (Femme / Homme / unisex / kids); the admin value is gender_override
@@ -169,7 +169,7 @@ class AdminProductEditor
                 // No defaults: the admin enters the real price and quantity
                 'price' => null, 'stock' => null, 'category_id' => null, 'subcategory_id' => null,
                 'is_active' => true, 'is_approved' => false, 'is_pack' => false, 'pack_quantity' => null, 'pack_contents' => null,
-                'featured' => false, 'occasions' => [Occasions::DEFAULT], 'parcel_size' => 'S', 'is_made_to_order' => false, 'preparation_days' => null, 'parcel_size_confirmed' => false,
+                'featured' => false, 'occasions' => [Occasions::DEFAULT], 'parcel_size' => \App\Support\ParcelSize::DEFAULT, 'is_made_to_order' => false, 'preparation_days' => null, 'parcel_size_confirmed' => false,
                 'gender' => null, 'gender_override' => null, 'gender_source' => null,
                 'admin_note' => null, 'admin_edited_at' => null, 'admin_edited_by' => null, 'status' => 'new',
                 'rejection_reason' => null, 'created_at' => null, 'updated_at' => null, 'storefront_url' => null,
@@ -381,7 +381,7 @@ class AdminProductEditor
                     'price'               => isset($g['price']) && $g['price'] !== '' && $g['price'] !== null ? round((float) $g['price'], 3) : $source->price,
                     'stock'               => (int) $g['stock'],
                     'delivery_fee'        => $source->delivery_fee,
-                    'parcel_size'         => $source->parcel_size ?? 'S',
+                    'parcel_size'         => $source->parcel_size ?? \App\Support\ParcelSize::DEFAULT,
                     'is_made_to_order'    => (bool) $source->is_made_to_order,
                     'preparation_days'    => $source->preparation_days,
                     'low_stock_threshold' => $source->low_stock_threshold,
@@ -712,7 +712,7 @@ class AdminProductEditor
             'is_pack'           => (bool) $data['is_pack'],
             'pack_quantity'     => $data['is_pack'] ? (int) $data['pack_quantity'] : null,
             'pack_contents'     => $data['is_pack'] ? (trim((string) ($data['pack_contents'] ?? '')) ?: null) : null,
-            'parcel_size'       => $data['parcel_size'] ?? ($product->parcel_size ?? 'S'),
+            'parcel_size'       => $data['parcel_size'] ?? ($product->parcel_size ?? \App\Support\ParcelSize::DEFAULT),
             // The admin chose the size: confirmed (it sets the delivery included in the displayed price)
             'parcel_size_confirmed_at' => !empty($data['parcel_size']) ? now() : $product->parcel_size_confirmed_at,
             'admin_note'        => trim((string) ($data['admin_note'] ?? '')) ?: null,
@@ -862,7 +862,7 @@ class AdminProductEditor
                 'pack_quantity'     => $product->pack_quantity,
                 'pack_contents'     => $product->pack_contents,
                 'occasions'         => implode(', ', $product->occasions),
-                'parcel_size'       => $product->parcel_size ?? 'S',
+                'parcel_size'       => $product->parcel_size ?? \App\Support\ParcelSize::DEFAULT,
                 'admin_note'        => $product->admin_note,
             ],
             'attributes' => $product->attributeValues->filter(fn($v) => $v->attribute)
