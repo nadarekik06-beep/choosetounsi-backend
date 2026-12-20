@@ -32,7 +32,9 @@ class AdminSubcategoryController extends Controller
             $query->where('name', 'like', '%' . $search . '%');
         }
 
-        $subcategories = $query->withCount('products')->get();
+        $images        = app(\App\Services\Catalog\CategoryImages::class);
+        $subcategories = $query->withCount('products')->get()
+            ->each(fn ($s) => $s->setAttribute('image_preview', $images->preview('subcategories', (int) $s->id)));
 
         return response()->json(['success' => true, 'data' => $subcategories]);
     }
@@ -44,6 +46,7 @@ class AdminSubcategoryController extends Controller
         $sub = Subcategory::with('category:id,name,name_fr,name_ar,slug')
             ->withCount('products')
             ->findOrFail($id);
+        $sub->setAttribute('image_preview', app(\App\Services\Catalog\CategoryImages::class)->preview('subcategories', (int) $sub->id));
 
         return response()->json(['success' => true, 'data' => $sub]);
     }

@@ -97,6 +97,7 @@ Route::get('/products/{slug}',   [ProductController::class, 'show'])->middleware
 Route::get('/categories',                 [CategoryController::class, 'index']);
 Route::get('/categories/with-products',   [CategoryController::class, 'withProducts'])->middleware('store.cards');
 // Gendered categories (Femme / Homme): mega-menu columns and the round subcategory bar
+Route::get('/categories/tree',            [CategoryController::class, 'tree']);
 Route::get('/categories/mega-menu',       [\App\Http\Controllers\Api\GenderMenuController::class, 'megaMenu']);
 Route::get('/categories/{slug}/gender-bar', [\App\Http\Controllers\Api\GenderMenuController::class, 'bar']);
 Route::get('/categories/{slug}/subcategory-bar', [\App\Http\Controllers\Api\GenderMenuController::class, 'subcategoryBar']);
@@ -623,6 +624,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/categories/{id}',          [AdminCategoryController::class, 'update']);
         Route::patch('/categories/{id}/toggle', [AdminCategoryController::class, 'toggle']);
         Route::delete('/categories/{id}',       [AdminCategoryController::class, 'destroy']);
+        // Optional custom tile photo (empty = automatic product photo)
+        Route::post('/categories/{id}/image',      [\App\Http\Controllers\Admin\AdminCategoryImageController::class, 'storeCategory'])->whereNumber('id');
+        Route::delete('/categories/{id}/image',    [\App\Http\Controllers\Admin\AdminCategoryImageController::class, 'destroyCategory'])->whereNumber('id');
+        Route::post('/subcategories/{id}/image',   [\App\Http\Controllers\Admin\AdminCategoryImageController::class, 'storeSubcategory'])->whereNumber('id');
+        Route::delete('/subcategories/{id}/image', [\App\Http\Controllers\Admin\AdminCategoryImageController::class, 'destroySubcategory'])->whereNumber('id');
 
         // ── Subcategory ↔ Attribute assignment (BEFORE subcategory CRUD) ──
         Route::get('/subcategories/{id}/attributes',            [AdminAttributeController::class, 'subcategoryAttributes']);

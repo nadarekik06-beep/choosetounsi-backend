@@ -6,20 +6,85 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Subcategory;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use App\Services\Catalog\CategoryImages;
+use App\Services\Catalog\SubcategoryBar;
+use App\Services\Gender\GenderMenu;
 
 class CategoryController extends Controller
 {
     /**
      * GET /api/categories
      */
-    public function index()
+    public function index(CategoryImages $images)
     {
         $categories = Category::active()->ordered()
             ->select(['id', 'name', 'name_ar', 'name_fr', 'slug', 'icon', 'image', 'is_gendered'])
             ->get();
 
+        // image_url: admin custom image, else the photo of the category's best product (cached, see CategoryImages)
+        $categories->each(function ($c) use ($images) {
+            [$url, $source] = $images->forCategory((int) $c->id);
+            $c->setAttribute('image_url', $url);
+            $c->setAttribute('image_source', $source);
+        });
+
         return response()->json(['success' => true, 'data' => $categories]);
+    }
+
+    /**
+     * GET /api/categories/tree
+     * Categories page: every active category with its photo and its subcategories that have
+     * visible products (photo + count). Cached 10 min; rebuilt at once after an admin edit.
+     * [{ id, slug, name, name_fr, name_ar, icon, is_gendered, image_url, image_source,
+     *    product_count, has_products, show_in_menu,
+     *    subcategories: [{ id, slug, name, name_fr, name_ar, icon, count, image_url, image_source }] }]
+     */
+    public function tree(CategoryImages $images, GenderMenu $menu)
+    {
+        $hide = $menu->hideEmpty();
+        $key  = 'category_tree:m' . $menu->version() . ':p' . SubcategoryBar::version() . ':h' . (int) $hide;
+
+        $data = Cache::remember($key, 600, function () use ($images, $hide) {
+            $cats = DB::table('categories')->where('is_active', true)->orderBy('order')->orderBy('id')
+                ->get(['id', 'slug', 'name', 'name_fr', 'name_ar', 'icon', 'is_gendered']);
+            $subs = DB::table('subcategories')->where('is_active', true)->orderBy('order')->orderBy('id')
+                ->get(['id', 'category_id', 'slug', 'name', 'name_fr', 'name_ar', 'icon'])->groupBy('category_id');
+
+            $visible = fn () => DB::table('products')->whereNull('deleted_at')
+                ->where('is_approved', true)->where('is_active', true);
+            $subCounts = $visible()->whereNotNull('subcategory_id')->groupBy('subcategory_id')
+                ->pluck(DB::raw('COUNT(*) as n'), 'subcategory_id');
+            $catCounts = $visible()->whereNotNull('category_id')->groupBy('category_id')
+                ->pluck(DB::raw('COUNT(*) as n'), 'category_id');
+
+            return $cats->map(function ($c) use ($images, $subs, $subCounts, $catCounts, $hide) {
+                [$url, $source] = $images->forCategory((int) $c->id);
+                $n = (int) ($catCounts[$c->id] ?? 0);
+                return [
+                    'id' => (int) $c->id, 'slug' => $c->slug,
+                    'name' => $c->name, 'name_fr' => $c->name_fr, 'name_ar' => $c->name_ar,
+                    'icon' => $c->icon, 'is_gendered' => (bool) $c->is_gendered,
+                    'image_url' => $url, 'image_source' => $source,
+                    'product_count' => $n, 'has_products' => $n > 0, 'show_in_menu' => !$hide || $n > 0,
+                    'subcategories' => ($subs[$c->id] ?? collect())
+                        ->map(function ($s) use ($images, $subCounts) {
+                            [$u, $src] = $images->forSubcategory((int) $s->id);
+                            return [
+                                'id' => (int) $s->id, 'slug' => $s->slug,
+                                'name' => $s->name, 'name_fr' => $s->name_fr, 'name_ar' => $s->name_ar,
+                                'icon' => $s->icon, 'count' => (int) ($subCounts[$s->id] ?? 0),
+                                'image_url' => $u, 'image_source' => $src,
+                            ];
+                        })
+                        ->filter(fn ($s) => $s['count'] > 0)->values()->all(),
+                ];
+            })->all();
+        });
+
+        return response()->json(['success' => true, 'data' => $data]);
     }
 
     /**

@@ -35,6 +35,8 @@ class Kernel extends ConsoleKernel
        ->onFailure(function () {
            \Illuminate\Support\Facades\Log::error('[Kernel] subscriptions:process FAILED');
        });
+        // Photos of the storefront category tiles (best-selling → most viewed → newest product)
+        $schedule->command('category-images:refresh')->dailyAt('03:15')->withoutOverlapping()->runInBackground();
         // ── Promotions sync (existing) ─────────────────────────────────────
         $schedule->command('promotions:sync')->everyMinute();
         // Product special commissions: switch off the ones that are over + the 3-day reminder.

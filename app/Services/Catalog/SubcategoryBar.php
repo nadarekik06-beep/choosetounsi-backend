@@ -24,7 +24,12 @@ class SubcategoryBar
     private const TTL         = 600;
     private const VERSION_KEY = 'subcategory_bar:version';
 
-    public function __construct(private GenderMenu $menu, private GenderResolver $resolver) {}
+    public function __construct(private GenderMenu $menu, private GenderResolver $resolver, private CategoryImages $images) {}
+
+    public static function version(): int
+    {
+        return (int) Cache::get(self::VERSION_KEY, 0);
+    }
 
     /** Product side changed (visibility, stock to/from 0, subcategory, gender, images): rebuild every bar. */
     public static function flush(): void
@@ -85,30 +90,16 @@ class SubcategoryBar
             ->get(['subcategory_id', 'image_path']);
         foreach ($rows as $r) $admin[$r->subcategory_id] ??= $r->image_path;
 
-        // 4. Fallback: newest active, in-stock product that has an image, per subcategory (2 queries total)
-        $need     = array_values(array_diff($ids, array_keys($admin)));
-        $fallback = [];
-        if ($need) {
-            $latest = $visible()
-                ->whereIn('products.subcategory_id', $need)
-                ->where(fn ($q) => $q->where('products.stock', '>', 0)->orWhere('products.is_made_to_order', true))
-                ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('product_images as pi')->whereColumn('pi.product_id', 'products.id'))
-                ->groupBy('products.subcategory_id')
-                ->pluck(DB::raw('MAX(products.id) as pid'), 'products.subcategory_id');
-
-            if ($latest->isNotEmpty()) {
-                // Main image: the primary one, else the first by order
-                $images = DB::table('product_images')
-                    ->whereIn('product_id', $latest->values()->all())
-                    ->orderByDesc('is_primary')->orderBy('order')->orderBy('id')
-                    ->get(['product_id', 'image_path']);
-                $byProduct = [];
-                foreach ($images as $im) $byProduct[$im->product_id] ??= $im->image_path;
-                foreach ($latest as $subId => $pid) {
-                    if (isset($byProduct[$pid])) $fallback[$subId] = $byProduct[$pid];
-                }
-            }
+        // 4. Admin custom image of the subcategory, then the automatic product photo (CategoryImages ranking)
+        $custom = DB::table('subcategories')->whereIn('id', array_diff($ids, array_keys($admin)))
+            ->whereNotNull('image')->where('image', '<>', '')->pluck('image', 'id');
+        foreach ($custom as $subId => $path) {
+            if ($this->usableFile($path)) $admin[(int) $subId] = $path;
         }
+        $need     = array_values(array_diff($ids, array_keys($admin)));
+        $fallback = $need
+            ? $this->images->pickSubcategories($need, $gender ? $this->resolver->matchingValues($gender) : null)
+            : [];
 
         // 5. Order: admin mega-menu position (browsed gender first), then subcategories.order
         $menuGenders = $gendered ? ($gender ? [$gender] : GenderResolver::BROWSABLE) : [GenderResolver::MENU_ALL];
@@ -139,5 +130,10 @@ class SubcategoryBar
                 'image_source' => $source,
             ];
         })->all();
+    }
+
+    private function usableFile(string $path): bool
+    {
+        return preg_match('#^https?://#', $path) || \Illuminate\Support\Facades\Storage::disk('public')->exists($path);
     }
 }

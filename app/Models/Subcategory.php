@@ -13,7 +13,7 @@ class Subcategory extends Model
     protected $translatable = ['name'];
 
     protected $fillable = [
-        'category_id', 'name', 'name_ar', 'name_fr', 'slug', 'icon', 'is_active', 'order', 'no_changed_mind_return',
+        'category_id', 'name', 'name_ar', 'name_fr', 'slug', 'icon', 'image', 'is_active', 'order', 'no_changed_mind_return',
     ];
 
     protected $casts = [

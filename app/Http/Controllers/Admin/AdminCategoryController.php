@@ -24,7 +24,10 @@ class AdminCategoryController extends Controller
             $query->with('subcategories:id,category_id,name,slug,is_active,order');
         }
 
-        return response()->json(['success' => true, 'data' => $query->get()]);
+        $images = app(\App\Services\Catalog\CategoryImages::class);
+        $rows   = $query->get()->each(fn ($c) => $c->setAttribute('image_preview', $images->preview('categories', (int) $c->id)));
+
+        return response()->json(['success' => true, 'data' => $rows]);
     }
 
     public function show($id)
@@ -32,6 +35,8 @@ class AdminCategoryController extends Controller
         $category = Category::withCount(['products', 'subcategories'])
             ->with('subcategories:id,category_id,name,name_ar,name_fr,slug,icon,is_active,order')
             ->findOrFail($id);
+
+        $category->setAttribute('image_preview', app(\App\Services\Catalog\CategoryImages::class)->preview('categories', (int) $category->id));
 
         return response()->json(['success' => true, 'data' => $category]);
     }
