@@ -843,6 +843,7 @@ class OrderPricing
                 'seller_name'      => $p['seller_name'],
                 'parcel_size'      => $p['parcel_size'],
                 'items_subtotal'   => $f($p['display_subtotal_m'] + $p['offer_discount_m']),
+                'offer_discount'   => $f($p['offer_discount_m']),
                 'coupon_code'      => $p['coupon']?->code,
                 'coupon_discount'  => $f($p['coupon_discount_m']),
                 // Which items the coupon applied to, and the promoted ones it skipped (AUDIT M-5)
