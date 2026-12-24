@@ -53,6 +53,11 @@ class CrossScreenAmountsTest extends TestCase
             ['3rd free, 6 pieces',                   '160.000', '24.000',  '136.000', '168.000'],
             ['3rd free, 7 pieces',                   '200.000', '30.000',  '170.000', '208.000'],
             ['mixed variants (40 + 30)',             '55.000',  '8.250',   '46.750', '63.000'],
+            // The new form: price 35, totals typed for 2 and 3 pieces
+            ['typed: 2 = 65',                        '65.000',  '9.750',   '55.250', '73.000'],
+            ['typed: 3 = 90',                        '90.000',  '13.500',  '76.500', '98.000'],
+            ['separate: typed: 2 = 65',              '65.000',  '9.750',   '55.250', '73.000'],
+            ['separate: typed: 3 = 90',              '90.000',  '13.500',  '76.500', '98.000'],
             ['pack',                                 '55.000',  '8.250',   '46.750', '63.000'],
             ['coupon beside the offer (3 pieces)',   '96.000',  '14.400',  '81.600', '104.000'],
             ['promotion 10% loses to the offer',     '60.000',  '9.000',   '51.000', '68.000'],
@@ -237,7 +242,8 @@ class CrossScreenAmountsTest extends TestCase
     {
         $seller = $this->seller('free');
         if (str_starts_with($case, 'separate')) $this->separateSeller($seller);
-        $product = $this->product($seller, 40);
+        $typed = str_contains($case, 'typed:');
+        $product = $this->product($seller, $typed ? 35 : 40);
         if (str_ends_with($case, 'tier size L')) {
             $this->setSizeFees(['S' => [8, 8, 4, 6], 'L' => [10, 10, 4, 6], 'XL' => [15, 15, 4, 6]]);
         }
@@ -268,6 +274,12 @@ class CrossScreenAmountsTest extends TestCase
                 ->postJson('/api/checkout/buy-now', $body + $this->address() + ['payment_method' => 'cod']);
             $guest->assertCreated();
             return $done($guest->json(), true);
+        }
+
+        if ($typed) {
+            $this->offer($product, QuantityOffer::PRESET_PRICE, ['tiers' => [['quantity' => 2, 'value' => '65'], ['quantity' => 3, 'value' => '90']]]);
+            $this->addToCart($product, str_contains($case, '3 = 90') ? 3 : 2);
+            return $done($this->checkout());
         }
 
         $third = str_contains($case, '3rd free') || str_contains($case, 'pieces)') && !str_contains($case, 'coupon') || $case === 'offer ended before checkout';

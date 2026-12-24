@@ -52,6 +52,16 @@ abstract class OfferManagementController extends Controller
         return $this->respond($this->find($request, $id));
     }
 
+    /** Read only: what the form shows for one product (normal price, shortcuts, current prices). */
+    public function form(Request $request)
+    {
+        $product = $this->product($request);
+        $offer = $request->filled('offer_id') ? $this->find($request, (int) $request->offer_id) : null;
+        abort_if($offer && $offer->product_id !== $product->id, 404);
+
+        return response()->json(['success' => true, 'data' => $this->manager->formData($product, $offer)]);
+    }
+
     /** Read only: the tiers of a draft, with commission and "you receive". */
     public function preview(Request $request)
     {

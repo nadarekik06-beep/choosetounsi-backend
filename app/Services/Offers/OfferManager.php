@@ -52,6 +52,8 @@ class OfferManager
             $rows[] = [
                 'quantity'       => $quantity,
                 'total'          => Millimes::toFloat($total),
+                // The whole amount at the door, delivery included
+                'client_pays'    => Millimes::toFloat($with['total_m']),
                 'normal_total'   => $savings > 0 ? Millimes::toFloat($without['total_m'] - $apart) : null,
                 'savings'        => Millimes::toFloat($savings),
                 'per_piece'      => Millimes::toFloat(Millimes::divRound($total, $quantity)),
@@ -66,6 +68,40 @@ class OfferManager
         }
         $best = collect($rows)->filter(fn ($r) => $r['savings'] > 0)->sortBy('per_piece')->first();
         return array_map(fn ($r) => $r + ['best' => $best && $r['quantity'] === $best['quantity']], $rows);
+    }
+
+    /**
+     * What the form needs for one product, so the browser never calculates:
+     * the normal price, the two shortcut prices, and what an existing
+     * percentage offer amounts to in DT.
+     */
+    public function formData(Product $product, ?QuantityOffer $offer = null): array
+    {
+        $prices = QuantityOfferService::unitPrices($product);
+        $unit   = min($prices);
+        $total  = fn (int $q, array $rules) => \App\Support\Millimes::toDecimal(
+            OfferCalculator::price(array_fill(0, $q, $unit), $rules)['total_m']);
+        $percent = fn (int $q, float $value) => [['quantity' => $q, 'type' => \App\Models\QuantityOfferTier::PERCENT, 'value' => $value, 'parcel_size' => null]];
+
+        $current = [];
+        foreach ($offer?->tiers ?? [] as $tier) {
+            if ($tier->type === \App\Models\QuantityOfferTier::TOTAL) {
+                $current[$tier->quantity] = (string) $tier->value;
+            } elseif (count($prices) === 1) {
+                $current[$tier->quantity] = $total($tier->quantity, [$tier->toRule()]);
+            }
+        }
+        $size = \App\Support\ParcelSize::normalize($product->parcel_size);
+
+        return [
+            'unit_price'    => Millimes::toDecimal($unit),
+            // Variants with different prices: no fixed total, only a percentage
+            'prices_differ' => count($prices) > 1,
+            'shortcuts'     => [2 => $total(2, $percent(2, 50)), 3 => $total(3, $percent(3, 100))],
+            'current'       => (object) $current,
+            'bigger_sizes'  => array_values(array_filter(['S', 'L', 'XL'], fn ($s) => $s !== $size
+                && \App\Support\ParcelSize::largest([$size, $s]) === $s)),
+        ];
     }
 
     /** @param iterable<QuantityOffer> $offers with tiers, product.primaryImage and seller loaded */

@@ -523,6 +523,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/offers', [\App\Http\Controllers\Api\Seller\SellerOfferController::class, 'index']);
         Route::post('/offers', [\App\Http\Controllers\Api\Seller\SellerOfferController::class, 'store']);
         Route::post('/offers/preview', [\App\Http\Controllers\Api\Seller\SellerOfferController::class, 'preview']);
+        Route::post('/offers/form', [\App\Http\Controllers\Api\Seller\SellerOfferController::class, 'form']);
         Route::get('/offers/{id}', [\App\Http\Controllers\Api\Seller\SellerOfferController::class, 'show'])->whereNumber('id');
         Route::put('/offers/{id}', [\App\Http\Controllers\Api\Seller\SellerOfferController::class, 'update'])->whereNumber('id');
         Route::patch('/offers/{id}/toggle', [\App\Http\Controllers\Api\Seller\SellerOfferController::class, 'toggle'])->whereNumber('id');
@@ -768,6 +769,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/offers', [\App\Http\Controllers\Admin\AdminOfferController::class, 'index']);
         Route::post('/offers', [\App\Http\Controllers\Admin\AdminOfferController::class, 'store']);
         Route::post('/offers/preview', [\App\Http\Controllers\Admin\AdminOfferController::class, 'preview']);
+        Route::post('/offers/form', [\App\Http\Controllers\Admin\AdminOfferController::class, 'form']);
         Route::get('/offers/{id}', [\App\Http\Controllers\Admin\AdminOfferController::class, 'show'])->whereNumber('id');
         Route::put('/offers/{id}', [\App\Http\Controllers\Admin\AdminOfferController::class, 'update'])->whereNumber('id');
         Route::patch('/offers/{id}/toggle', [\App\Http\Controllers\Admin\AdminOfferController::class, 'toggle'])->whereNumber('id');

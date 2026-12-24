@@ -58,6 +58,13 @@ class QuantityOfferService
         return array_values(array_unique($prices));
     }
 
+    /** An amount inside a sentence: "70", "52,500" (decimal comma in French and Arabic). */
+    private static function dt(int $millimes): string
+    {
+        $text = preg_replace('/\.000$/', '', Millimes::toDecimal($millimes));
+        return app()->getLocale() === 'en' ? $text : str_replace('.', ',', $text);
+    }
+
     /**
      * The tiers a form asks for, checked. Throws a 422 keyed like the form.
      *
@@ -99,18 +106,25 @@ class QuantityOfferService
                 $fail('preset', 'prices_differ');
             }
             $tiers = [];
+            $rules = [];                                  // the tiers accepted so far
             $perUnit = [1, $unitM];                       // [quantity, total] of the previous tier
             foreach ($input->sortKeys() as $q => $t) {
                 if ($q < 2 || $q > QuantityOffer::MAX_QUANTITY) $fail('tiers', 'quantity_invalid');
-                $raw = $t['value'] ?? null;
-                if (!is_numeric($raw) || !preg_match('/^\d+(\.\d{1,3})?$/', (string) $raw)) $fail("tiers.{$q}", 'price_invalid', ['quantity' => $q]);
-                $total = Millimes::of((string) $raw);
+                $raw = str_replace(',', '.', trim((string) ($t['value'] ?? '')));
+                if (!preg_match('/^\d+(\.\d{1,3})?$/', $raw)) $fail("tiers.{$q}", 'price_invalid', ['quantity' => $q]);
+                $total = Millimes::of($raw);
                 if ($total <= 0) $fail("tiers.{$q}", 'price_invalid', ['quantity' => $q]);
-                if ($total >= $unitM * $q) $fail("tiers.{$q}", 'not_cheaper', ['quantity' => $q, 'normal' => Millimes::toDecimal($unitM * $q)]);
-                // Price per piece strictly lower than at the previous tier (compared without dividing)
-                if ($total * $perUnit[0] >= $perUnit[1] * $q) $fail("tiers.{$q}", 'per_piece_not_lower', ['quantity' => $q]);
+                // Allowed: from what one piece less costs (a total never goes down) to
+                // strictly under the previous price per piece (compared without dividing)
+                $min = OfferCalculator::price(array_fill(0, $q - 1, $unitM), $rules)['total_m'];
+                $max = intdiv($perUnit[1] * $q + $perUnit[0] - 1, $perUnit[0]);   // exclusive
+                if ($total >= $max || $total < $min) {
+                    $vars = ['quantity' => $q, 'normal' => self::dt($max), 'max' => self::dt($max), 'min' => self::dt($min)];
+                    $fail("tiers.{$q}", $q === 2 && $total >= $max ? 'not_cheaper' : ($q === 2 ? 'too_low' : 'out_of_range'), $vars);
+                }
                 $perUnit = [$q, $total];
                 $tiers[] = ['quantity' => $q, 'type' => QuantityOfferTier::TOTAL, 'value' => Millimes::toDecimal($total), 'parcel_size' => $size($q)];
+                $rules[] = (new QuantityOfferTier(end($tiers)))->toRule();
             }
             if (!$tiers) $fail('tiers', 'no_tier');
         }

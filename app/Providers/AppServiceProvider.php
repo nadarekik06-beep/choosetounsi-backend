@@ -55,6 +55,8 @@ class AppServiceProvider extends ServiceProvider
         // Stock alert observers — handles seller dashboard edits.
         // Checkout decrement path is handled directly in CheckoutController.
         Product::observe(ProductObserver::class);
+        Product::observe(\App\Observers\OfferPriceObserver::class);
+        \App\Models\ProductVariant::observe(\App\Observers\OfferPriceObserver::class);
         // Browsing gender (products.gender) follows seller / admin saves
         Product::observe(\App\Observers\ProductGenderObserver::class);
         \App\Models\ProductAttributeValue::observe(\App\Observers\ProductAttributeGenderObserver::class);
