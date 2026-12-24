@@ -181,6 +181,9 @@ $mappedItems = $sellerOrder->items->map(function ($item) use ($markers) {
                 'funded_by'               => $item->funded_by,                // seller | platform | null
                 'platform_funded_amount'  => $funded,                         // added to the seller's payout
                 'pack_id'                 => $item->pack_id,
+                // Quantity offer frozen at checkout (the line total is already after it)
+                'offer_label'             => $snapshot['offer_label'] ?? null,
+                'offer_discount'          => $snapshot['offer_discount'] ?? null,
                 'is_returned'           => $item->return_state === 'returned',
                 'item_status'           => $item->return_state,   // returned | partially_returned | null
             ];

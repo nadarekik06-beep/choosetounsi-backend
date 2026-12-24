@@ -100,6 +100,9 @@ class CrossScreenAmountsTest extends TestCase
         $check('seller order', ['items' => $view['commission']['total_net'], 'commission' => $view['commission']['total_commission_amount'], 'payout' => $view['commission']['total_seller_net']],
             $pick(['items', 'commission', 'payout']));
 
+        $stored = (float) DB::table('order_items')->where('seller_order_id', $so->id)->sum('offer_discount_amount');
+        $this->assertSame(self::m($stored), self::m(collect($view['items'])->sum('offer_discount')), "{$case}: offer on the seller's lines");
+
         $admin = $this->as($this->admin)->getJson("/api/admin/orders/{$res['order_id']}")->assertOk()->json('data');
         $parcel = collect($admin['seller_orders'])->firstWhere('id', $so->id);
         $check('admin order', ['cod' => $parcel['cod_amount'], 'commission' => $parcel['commission_amount'], 'payout' => $parcel['seller_net_amount']],

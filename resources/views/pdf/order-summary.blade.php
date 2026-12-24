@@ -139,7 +139,7 @@
         <tbody>
             @foreach ($s['items'] as $i)
                 <tr>
-                    <td dir="{{ $dir($i->product_name) }}">{{ $i->product_name }}@if ($x = (\App\Services\Exchanges\ExchangePresenter::markers([$i->id])[$i->id] ?? null)) <br><b>Échange {{ $x['reference'] }} · {{ $x['stage'] }} → {{ $x['new_label'] }}</b>@endif</td>
+                    <td dir="{{ $dir($i->product_name) }}">{{ $i->product_name }}@if ((float) $i->offer_discount_amount > 0) <br><span class="muted">Quantity offer −{{ $dt($i->offer_discount_amount) }} (already off the total)</span>@endif @if ($x = (\App\Services\Exchanges\ExchangePresenter::markers([$i->id])[$i->id] ?? null)) <br><b>Échange {{ $x['reference'] }} · {{ $x['stage'] }} → {{ $x['new_label'] }}</b>@endif</td>
                     <td>{{ $i->variant_label ?: '—' }}</td>
                     <td class="num">{{ $i->quantity }}</td>
                     <td class="num">{{ $dt($i->unit_price) }}</td>
