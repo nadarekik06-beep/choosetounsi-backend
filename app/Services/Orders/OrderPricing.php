@@ -8,6 +8,7 @@ use App\Models\Pack;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Promotion;
+use App\Models\QuantityOffer;
 use App\Services\Offers\OfferCalculator;
 use App\Services\Offers\QuantityOfferService;
 use App\Exceptions\FlashCustomerLimit;
@@ -166,13 +167,13 @@ class OrderPricing
      *
      * @param array<int, array{variant: ?ProductVariant, quantity: int}> $pieces
      */
-    public function forPieces(Product $product, array $pieces, bool $withOffers = true): array
+    public function forPieces(Product $product, array $pieces, bool $withOffers = true, ?QuantityOffer $draft = null): array
     {
         $lines = [];
         foreach (array_values($pieces) as $i => $piece) {
             $lines[] = $this->productLine($product, $piece['variant'], (int) $piece['quantity'], null, "preview{$i}", null, null, true);
         }
-        return $this->build($lines, [], null, 'cod', null, $withOffers);
+        return $this->build($lines, [], null, 'cod', null, $withOffers, $draft);
     }
 
     /**
@@ -477,7 +478,7 @@ class OrderPricing
      * The parcel's lines with every beneficial quantity offer applied (null when
      * none is). Product lines of one product are one group across variants.
      */
-    private function withOffers(array $lines, CarbonInterface $at): ?array
+    private function withOffers(array $lines, CarbonInterface $at, ?QuantityOffer $draft = null): ?array
     {
         $groups = [];
         foreach ($lines as $i => $line) {
@@ -485,7 +486,8 @@ class OrderPricing
                 $groups[$line['product']->id][] = $i;
             }
         }
-        $offers = $this->offers->liveFor(array_keys($groups), $at);
+        // $draft: the form's preview of an offer that is not saved yet
+        $offers = $draft ? [$draft->product_id => $draft] : $this->offers->liveFor(array_keys($groups), $at);
         if (!$offers) {
             return null;
         }
@@ -614,7 +616,7 @@ class OrderPricing
 
     // ── Parcels ──────────────────────────────────────────────────────────────
 
-    private function build(array $lines, array $coupons, ?int $userId, string $paymentMethod, ?string $guestPhone = null, bool $withOffers = true): array
+    private function build(array $lines, array $coupons, ?int $userId, string $paymentMethod, ?string $guestPhone = null, bool $withOffers = true, ?QuantityOffer $draft = null): array
     {
         $isCod = $paymentMethod === 'cod';
         $at    = Carbon::now();   // one instant for every line: product special commissions are judged at it
@@ -630,7 +632,7 @@ class OrderPricing
         // Offers: with a coupon on the same shop, whichever costs the buyer less
         $offered = [];
         foreach ($parcels as $k => $p) {
-            if ($withOffers && ($with = $this->withOffers($p['lines'], $at)) !== null) {
+            if ($withOffers && ($with = $this->withOffers($p['lines'], $at, $draft)) !== null) {
                 $offered[$k] = $with;
             }
         }

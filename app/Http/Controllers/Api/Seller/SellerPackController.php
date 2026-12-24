@@ -284,7 +284,18 @@ public function show(Request $request, int $id)
         $pack = new Pack(['pack_price' => $v['pack_price'], 'original_price' => 0]);
         $pack->setRelation('items', $items);
 
-        return response()->json(['success' => true, 'data' => app(\App\Services\Pricing\PricingService::class)->packClient($pack)]);
+        // Same split and commission as an order of this pack
+        $money = app(\App\Services\Orders\OrderPricing::class)->previewPack(
+            (int) $request->user()->id,
+            \App\Support\Millimes::of((string) $v['pack_price']),
+            $items->map(fn ($i) => ['product' => $i->product, 'variant' => null, 'per_pack' => $i->quantity])->all(),
+        );
+
+        return response()->json(['success' => true, 'data' => app(\App\Services\Pricing\PricingService::class)->packClient($pack) + [
+            'products_total' => \App\Support\Millimes::toFloat($money['price_m']),
+            'commission'     => \App\Support\Millimes::toFloat($money['commission_m']),
+            'you_receive'    => \App\Support\Millimes::toFloat($money['seller_m']),
+        ]]);
     }
 
     // ── Seller's own products list (for item picker) ───────────────────────
@@ -312,6 +323,7 @@ public function show(Request $request, int $id)
                 'id'                => $p->id,
                 'name'              => $p->name,
                 'price'             => (float) $p->price,
+                'parcel_size'       => \App\Support\ParcelSize::normalize($p->parcel_size),
                 'primary_image_url' => $p->primary_image_url,
                 'is_active'         => (bool) $p->is_active,
                 'is_approved'       => (bool) $p->is_approved,

@@ -519,6 +519,15 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::post('/campaigns/{id}/cancel',  [\App\Http\Controllers\Api\Seller\Ads\AdCampaignController::class, 'cancel'])->whereNumber('id');
         });
 
+        // ── Quantity offers ───────────────────────────────────────────────
+        Route::get('/offers', [\App\Http\Controllers\Api\Seller\SellerOfferController::class, 'index']);
+        Route::post('/offers', [\App\Http\Controllers\Api\Seller\SellerOfferController::class, 'store']);
+        Route::post('/offers/preview', [\App\Http\Controllers\Api\Seller\SellerOfferController::class, 'preview']);
+        Route::get('/offers/{id}', [\App\Http\Controllers\Api\Seller\SellerOfferController::class, 'show'])->whereNumber('id');
+        Route::put('/offers/{id}', [\App\Http\Controllers\Api\Seller\SellerOfferController::class, 'update'])->whereNumber('id');
+        Route::patch('/offers/{id}/toggle', [\App\Http\Controllers\Api\Seller\SellerOfferController::class, 'toggle'])->whereNumber('id');
+        Route::delete('/offers/{id}', [\App\Http\Controllers\Api\Seller\SellerOfferController::class, 'destroy'])->whereNumber('id');
+
         // ── Packs ─────────────────────────────────────────────────────────
         Route::get('/packs/stats',    [SellerPackController::class, 'stats']);
         Route::get('/packs/products', [SellerPackController::class, 'sellerProducts']);
@@ -754,6 +763,21 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/promotions/{id}/pause',  [\App\Http\Controllers\Admin\AdminPromotionController::class, 'pause'])->whereNumber('id');
         Route::post('/promotions/{id}/resume', [\App\Http\Controllers\Admin\AdminPromotionController::class, 'resume'])->whereNumber('id');
         Route::delete('/promotions/{id}',      [\App\Http\Controllers\Admin\AdminPromotionController::class, 'destroy'])->whereNumber('id');
+
+        // ── Quantity offers (and packs made for a seller) ─────────────────
+        Route::get('/offers', [\App\Http\Controllers\Admin\AdminOfferController::class, 'index']);
+        Route::post('/offers', [\App\Http\Controllers\Admin\AdminOfferController::class, 'store']);
+        Route::post('/offers/preview', [\App\Http\Controllers\Admin\AdminOfferController::class, 'preview']);
+        Route::get('/offers/{id}', [\App\Http\Controllers\Admin\AdminOfferController::class, 'show'])->whereNumber('id');
+        Route::put('/offers/{id}', [\App\Http\Controllers\Admin\AdminOfferController::class, 'update'])->whereNumber('id');
+        Route::patch('/offers/{id}/toggle', [\App\Http\Controllers\Admin\AdminOfferController::class, 'toggle'])->whereNumber('id');
+        Route::delete('/offers/{id}', [\App\Http\Controllers\Admin\AdminOfferController::class, 'destroy'])->whereNumber('id');
+        Route::patch('/offers/{id}/disable', [\App\Http\Controllers\Admin\AdminOfferController::class, 'disable'])->whereNumber('id');
+        Route::get('/offers/sellers', [\App\Http\Controllers\Admin\AdminOfferController::class, 'sellers']);
+        Route::get('/offers/sellers/{sellerId}/products', [\App\Http\Controllers\Admin\AdminOfferController::class, 'sellerProducts'])->whereNumber('sellerId');
+        Route::post('/offers/sellers/{sellerId}/packs/preview', [\App\Http\Controllers\Admin\AdminOfferController::class, 'previewPack'])->whereNumber('sellerId');
+        Route::post('/offers/sellers/{sellerId}/packs', [\App\Http\Controllers\Admin\AdminOfferController::class, 'storePack'])->whereNumber('sellerId');
+        Route::post('/packs/{id}', [\App\Http\Controllers\Admin\AdminOfferController::class, 'updatePack'])->whereNumber('id');
 
         // ── Admin Packs ───────────────────────────────────────────────────
         // stats MUST come before /{id} to avoid being captured as an ID

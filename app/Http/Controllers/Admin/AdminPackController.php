@@ -219,6 +219,7 @@ class AdminPackController extends Controller
             'views'             => $pack->views,
             'created_at'        => $pack->created_at,
             'updated_at'        => $pack->updated_at,
+            'created_by'        => $pack->created_by_role ?? 'seller',
             'seller'            => $pack->relationLoaded('seller') ? [
                 'id'    => $pack->seller->id,
                 'name'  => $pack->seller->name,
