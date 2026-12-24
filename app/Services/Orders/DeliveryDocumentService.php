@@ -195,6 +195,8 @@ class DeliveryDocumentService
                 'quantity'   => (int) $i->quantity,
                 'unit_price' => $i->clientUnitPrice(),
                 'total'      => $i->clientTotal(),
+                // Quantity offer frozen on the line; the total is already after it
+                'offer_discount' => (float) $i->offer_discount_amount,
                 'in_bundle'  => (float) $i->unit_price == 0.0 && Str::contains((string) $i->product_name, '(Bundle:'),
             ])->all(),
             'money'          => $this->money($order, $sellerOrder),

@@ -138,10 +138,10 @@
         <tbody>
             @foreach ($slip['items'] as $item)
                 <tr>
-                    <td dir="{{ $dir($item['name']) }}">{{ $item['name'] }}@if (!empty($item['exchange'])) <br><b>Échangé ({{ $item['exchange'] }})</b>@endif</td>
+                    <td dir="{{ $dir($item['name']) }}">{{ $item['name'] }}@if (!empty($item['offer_discount'])) <br><span class="muted">Offre quantité / Quantity offer −{{ $dt($item['offer_discount']) }} (déjà déduite / already off)</span>@endif @if (!empty($item['exchange'])) <br><b>Échangé ({{ $item['exchange'] }})</b>@endif</td>
                     <td dir="{{ $dir($item['variant']) }}">{{ $item['variant'] ?: '—' }}</td>
                     <td class="num">{{ $item['quantity'] }}</td>
-                    <td class="num">{{ $item['in_bundle'] ? 'pack' : $dt($item['unit_price']) }}</td>
+                    <td class="num">{{ $item['in_bundle'] ? 'pack' : (empty($item['offer_discount']) ? $dt($item['unit_price']) : 'offre') }}</td>
                     <td class="num">{{ $item['in_bundle'] ? 'inclus' : $dt($item['total']) }}</td>
                 </tr>
             @endforeach
