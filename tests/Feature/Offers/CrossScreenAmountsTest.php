@@ -58,6 +58,23 @@ class CrossScreenAmountsTest extends TestCase
             ['typed: 3 = 90',                        '90.000',  '13.500',  '76.500', '98.000'],
             ['separate: typed: 2 = 65',              '65.000',  '9.750',   '55.250', '73.000'],
             ['separate: typed: 3 = 90',              '90.000',  '13.500',  '76.500', '98.000'],
+            // Price 35, offer 2 = 65, 3 = 90, 5 = 140, 7 = 182: one to eight pieces, both delivery modes
+            ['seven: 1 pieces',  '35.000', '5.250', '29.750', '43.000'],
+            ['seven: 2 pieces',  '65.000', '9.750', '55.250', '73.000'],
+            ['seven: 3 pieces',  '90.000', '13.500', '76.500', '98.000'],
+            ['seven: 4 pieces',  '125.000', '18.750', '106.250', '133.000'],
+            ['seven: 5 pieces',  '140.000', '21.000', '119.000', '148.000'],
+            ['seven: 6 pieces',  '175.000', '26.250', '148.750', '183.000'],
+            ['seven: 7 pieces',  '182.000', '27.300', '154.700', '190.000'],
+            ['seven: 8 pieces',  '217.000', '32.550', '184.450', '225.000'],
+            ['separate: seven: 1 pieces', '35.000', '5.250', '29.750', '43.000'],
+            ['separate: seven: 2 pieces', '65.000', '9.750', '55.250', '73.000'],
+            ['separate: seven: 3 pieces', '90.000', '13.500', '76.500', '98.000'],
+            ['separate: seven: 4 pieces', '125.000', '18.750', '106.250', '133.000'],
+            ['separate: seven: 5 pieces', '140.000', '21.000', '119.000', '148.000'],
+            ['separate: seven: 6 pieces', '175.000', '26.250', '148.750', '183.000'],
+            ['separate: seven: 7 pieces', '182.000', '27.300', '154.700', '190.000'],
+            ['separate: seven: 8 pieces', '217.000', '32.550', '184.450', '225.000'],
             ['pack',                                 '55.000',  '8.250',   '46.750', '63.000'],
             ['coupon beside the offer (3 pieces)',   '96.000',  '14.400',  '81.600', '104.000'],
             ['promotion 10% loses to the offer',     '60.000',  '9.000',   '51.000', '68.000'],
@@ -243,7 +260,8 @@ class CrossScreenAmountsTest extends TestCase
         $seller = $this->seller('free');
         if (str_starts_with($case, 'separate')) $this->separateSeller($seller);
         $typed = str_contains($case, 'typed:');
-        $product = $this->product($seller, $typed ? 35 : 40);
+        $seven = str_contains($case, 'seven:');
+        $product = $this->product($seller, $typed || $seven ? 35 : 40, false, 20);
         if (str_ends_with($case, 'tier size L')) {
             $this->setSizeFees(['S' => [8, 8, 4, 6], 'L' => [10, 10, 4, 6], 'XL' => [15, 15, 4, 6]]);
         }
@@ -276,6 +294,14 @@ class CrossScreenAmountsTest extends TestCase
             return $done($guest->json(), true);
         }
 
+        if ($seven) {
+            $this->offer($product, QuantityOffer::PRESET_PRICE, ['tiers' => [
+                ['quantity' => 2, 'value' => '65'], ['quantity' => 3, 'value' => '90'], ['quantity' => 5, 'value' => '140'], ['quantity' => 7, 'value' => '182'],
+            ]]);
+            preg_match('/(\d+) pieces/', $case, $m);
+            $this->addToCart($product, (int) $m[1]);
+            return $done($this->checkout());
+        }
         if ($typed) {
             $this->offer($product, QuantityOffer::PRESET_PRICE, ['tiers' => [['quantity' => 2, 'value' => '65'], ['quantity' => 3, 'value' => '90']]]);
             $this->addToCart($product, str_contains($case, '3 = 90') ? 3 : 2);

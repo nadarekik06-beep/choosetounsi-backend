@@ -227,7 +227,7 @@ return [
         'no_price' => 'المنتج هذا ما عندوش سوم.',
         'percent_invalid' => 'التخفيض لازم يكون بين 1 و 99%.',
         'prices_differ' => 'السوم حسب الكمية يلزمو نفس السوم لكل أنواع المنتج.',
-        'quantity_invalid' => 'العرض ينجم يكون على 2 ولا 3 ولا 4 قطع.',
+        'quantity_invalid' => 'العرض ينجم يكون من 2 حتى 7 قطع.',
         'price_invalid' => 'اكتب السوم الجملي لـ :quantity قطع.',
         'not_cheaper' => 'يجب أن يكون ثمن :quantity قطع أقل من :normal د.ت.',
         'too_low' => 'يجب أن يكون ثمن :quantity قطع :min د.ت على الأقل.',

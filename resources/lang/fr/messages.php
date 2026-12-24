@@ -227,7 +227,7 @@ return [
         'no_price' => 'Ce produit n\'a pas encore de prix.',
         'percent_invalid' => 'La remise doit être entre 1 et 99 %.',
         'prices_differ' => 'Le prix par quantité demande le même prix pour toutes les variantes du produit.',
-        'quantity_invalid' => 'Une offre peut porter sur 2, 3 ou 4 pièces.',
+        'quantity_invalid' => 'Une offre peut porter sur 2 à 7 pièces.',
         'price_invalid' => 'Indiquez le prix total pour :quantity pièces.',
         'not_cheaper' => 'Le prix de :quantity pièces doit être inférieur à :normal DT.',
         'too_low' => 'Le prix de :quantity pièces doit être d\'au moins :min DT.',

@@ -227,7 +227,7 @@ return [
         'no_price' => 'This product has no price yet.',
         'percent_invalid' => 'The discount must be between 1 and 99%.',
         'prices_differ' => 'Price per quantity needs the same price for every variant of this product.',
-        'quantity_invalid' => 'An offer can cover 2, 3 or 4 pieces.',
+        'quantity_invalid' => 'An offer can cover 2 to 7 pieces.',
         'price_invalid' => 'Enter the total price for :quantity pieces.',
         'not_cheaper' => 'The price of :quantity pieces must be under :normal DT.',
         'too_low' => 'The price of :quantity pieces must be at least :min DT.',

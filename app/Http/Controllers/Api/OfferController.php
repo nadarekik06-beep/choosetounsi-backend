@@ -34,7 +34,7 @@ class OfferController extends Controller
 
         return response()->json([
             'success' => true,
-            'data'    => $this->blocks->forProduct($product, $current, isset($data['variant_id']) ? (int) $data['variant_id'] : null),
+            'data'    => $this->blocks->forProduct($product, $current),
         ]);
     }
 }

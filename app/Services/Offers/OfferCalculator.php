@@ -11,7 +11,7 @@ use App\Support\ParcelSize;
  * Used by OrderPricing (quotes and orders) and by returns (the frozen rules of
  * an order), so both always agree.
  *
- * A "rule" is ['quantity' => 2..4, 'type' => percent_unit|total_price,
+ * A "rule" is ['quantity' => 2..7, 'type' => percent_unit|total_price,
  * 'value' => percent | millimes, 'parcel_size' => ?string].
  */
 class OfferCalculator

@@ -135,8 +135,8 @@ abstract class OfferManagementController extends Controller
     private function input(Request $request): array
     {
         $request->validate([
-            'preset' => 'required|string', 'percent' => 'nullable|numeric', 'tiers' => 'nullable|array|max:3',
-            'tiers.*.quantity' => 'required|integer|between:2,4', 'starts_at' => 'nullable|date', 'ends_at' => 'nullable|date',
+            'preset' => 'required|string', 'percent' => 'nullable|numeric', 'tiers' => 'nullable|array|max:' . (QuantityOffer::MAX_QUANTITY - 1),
+            'tiers.*.quantity' => 'required|integer|distinct|between:2,' . QuantityOffer::MAX_QUANTITY, 'starts_at' => 'nullable|date', 'ends_at' => 'nullable|date',
             'is_active' => 'nullable',
         ]);
         return array_filter($request->only(['preset', 'percent', 'tiers']), fn ($v) => $v !== null)

@@ -10,6 +10,7 @@ use App\Services\Delivery\DeliverySettings;
 use App\Services\Orders\OrderPricing;
 use App\Services\Orders\PricingException;
 use App\Services\Pricing\PricingService;
+use App\Services\PromotionService;
 use App\Support\Millimes;
 use App\Support\Multicolor;
 use App\Support\ParcelSize;
@@ -33,11 +34,11 @@ class OfferBlocks
     ) {}
 
     /**
-     * @param  array<int, int> $current variant id (0 = none) => quantity already chosen
+     * @param  array<int, int> $current variant id (0 = not chosen) => quantity
      * @return array|null null when there is no offer to show (none live, flash sale,
      *                    promotion better, product not orderable)
      */
-    public function forProduct(Product $product, array $current, ?int $variantId = null): ?array
+    public function forProduct(Product $product, array $current): ?array
     {
         $offer = $this->offers->liveFor([$product->id])[$product->id] ?? null;
         if (!$offer || !$product->is_approved || !$product->is_active) {
@@ -45,55 +46,70 @@ class OfferBlocks
         }
         $variants = $product->variants()->where('is_active', true)->with('attributeOptions.attribute')->get()->keyBy('id');
 
-        // The pieces chosen so far, one entry per unit
+        // The pieces chosen so far, one entry per unit. A variant product's piece
+        // without a (valid) variant is a piece the buyer has not chosen yet.
         $units = [];
+        $asked = 0;
         foreach ($current as $id => $qty) {
-            for ($i = 0; $i < min(100, (int) $qty); $i++) $units[] = (int) $id;
+            for ($i = 0; $i < min(100, (int) $qty) && $asked < 100; $i++, $asked++) {
+                if ($variants->isEmpty()) $units[] = 0;
+                elseif ($variants->has((int) $id)) $units[] = (int) $id;
+            }
         }
-        $extra = $variantId ?? (end($units) !== false ? end($units) : 0);
-        if ($variants->isNotEmpty() && !$variants->has($extra)) {
-            $extra = (int) ($variants->first(fn ($v) => $product->canSupply(1, $v))?->id ?? $variants->keys()->first());
-        }
-        if ($variants->isEmpty()) {
-            $extra = 0;
-        }
+        $pricesDiffer = count(QuantityOfferService::unitPrices($product)) > 1;
 
-        $price = function (int $n) use ($product, $variants, $units, $extra): ?array {
+        $price = function (int $n) use ($product, $variants, $units, $pricesDiffer): ?array {
             $chosen = array_slice($units, 0, $n);
-            while (count($chosen) < $n) $chosen[] = $extra;
-            return $this->priceUnits($product, $variants, $chosen);
+            $missing = $n - count($chosen);
+            if ($missing > 0) {
+                $chosen = array_merge($chosen, $this->placeholders($product, $variants, $chosen, $missing));
+            }
+            $card = $this->priceUnits($product, $variants, $chosen);
+            // "From X DT": the pieces still to choose could cost more
+            return $card ? $card + ['from' => $pricesDiffer && $missing > 0] : null;
         };
 
-        $tierQuantities = $offer->tiers->pluck('quantity')->all();
+        // Buyers may mix colors and sizes: a quantity is open while the stock of
+        // all variants together can supply it
+        $stock = fn (int $n) => $variants->isEmpty()
+            ? $product->canSupply($n)
+            : $variants->sum(fn ($v) => max(0, (int) $product->orderableUnits($v))) >= $n;
+
+        // "1 piece" and the quantities the seller filled, nothing else
+        $tierQuantities = $offer->tiers->pluck('quantity')->map(fn ($q) => (int) $q)->all();
         $cards = [];
-        for ($n = 1; $n <= max($tierQuantities); $n++) {
+        foreach (array_merge([1], $tierQuantities) as $n) {
             $card = $price($n);
             if (!$card) return null;
             // A tier that is not cheaper than what the buyer already gets is hidden
-            if (in_array($n, $tierQuantities, true) && $card['savings_m'] <= 0) continue;
+            if ($n > 1 && $card['savings_m'] <= 0) continue;
+            $card['available'] = $stock($n);
             $cards[$n] = $card;
         }
+        ksort($cards);
         $saving = array_filter($cards, fn ($c) => $c['savings_m'] > 0);
         if (!$saving) {
             return null;
         }
-        $best = array_key_first(collect($saving)->sortBy(fn ($c) => $c['total_m'] / $c['quantity'])->all());
+        $open = array_filter($saving, fn ($c) => $c['available']) ?: $saving;
+        $best = array_key_first(collect($open)->sortBy(fn ($c) => $c['total_m'] / $c['quantity'])->all());
 
-        $count     = count($units);
+        $count     = $asked;
         $selection = $count > 0 ? $price($count) : null;
         $next      = $count > 0 && $count < 100 ? $price($count + 1) : null;
 
         return [
             'product_id'   => $product->id,
             'product_name' => $product->name,
+            'product_slug' => $product->slug,
             'offer_id'     => $offer->id,
             'preset'       => $offer->preset,
             'label'        => QuantityOfferService::label($offer->preset, QuantityOfferService::rules($offer)),
             'quantity'     => $count,
             'cards'        => array_values(array_map(fn ($c, $n) => $this->shown($c) + ['best' => $n === $best], $cards, array_keys($cards))),
-            'selection'    => $selection ? $this->shown($selection) : null,
+            'selection'    => $selection ? $this->shown(['available' => $stock($count)] + $selection) : null,
             // One more piece is worth suggesting only when it saves more
-            'next'         => $next && $next['available'] && $next['savings_m'] > ($selection['savings_m'] ?? 0)
+            'next'         => $next && $stock($count + 1) && $next['savings_m'] > ($selection['savings_m'] ?? 0)
                 ? ['quantity' => $count + 1, 'add_amount' => Millimes::toFloat($next['total_m'] - $selection['total_m']), 'savings' => Millimes::toFloat($next['savings_m'])]
                 : null,
             'variants'     => $variants->values()->map(function ($v) use ($product) {
@@ -107,6 +123,29 @@ class OfferBlocks
         ];
     }
 
+    /**
+     * Stand-ins for the pieces not chosen yet: the cheapest ones still in stock
+     * after those already chosen, so the price shown is a real "from" price.
+     *
+     * @param  int[] $chosen
+     * @return int[] variant ids (0 for a product without variants)
+     */
+    private function placeholders(Product $product, Collection $variants, array $chosen, int $missing): array
+    {
+        if ($variants->isEmpty()) {
+            return array_fill(0, $missing, 0);
+        }
+        $cheapest = $variants->sortBy(fn ($v) => [Millimes::of(PromotionService::basePrice($product, $v)), $v->id])->values();
+        $used = array_count_values($chosen);
+        $out = [];
+        foreach ($cheapest as $v) {
+            $free = max(0, (int) $product->orderableUnits($v) - ($used[$v->id] ?? 0));
+            for ($i = 0; $i < $free && count($out) < $missing; $i++) $out[] = (int) $v->id;
+        }
+        while (count($out) < $missing) $out[] = (int) $cheapest->first()->id;
+        return $out;
+    }
+
     /** One block per product (with a live offer) among the cart's product rows. */
     public function forCart(Collection $rows): array
     {
@@ -116,7 +155,7 @@ class OfferBlocks
             foreach ($group as $row) {
                 $current[(int) $row->variant_id] = ($current[(int) $row->variant_id] ?? 0) + (int) $row->quantity;
             }
-            if ($block = $this->forProduct($group->first()->product, $current, (int) $group->first()->variant_id)) {
+            if ($block = $this->forProduct($group->first()->product, $current)) {
                 $blocks[] = $block + ['cart_item_ids' => $group->pluck('id')->values()->all()];
             }
         }
@@ -138,7 +177,7 @@ class OfferBlocks
         }
         $blocks = [];
         foreach ($byProduct as $entry) {
-            if ($block = $this->forProduct($entry['product'], $entry['current'], array_key_first($entry['current']))) {
+            if ($block = $this->forProduct($entry['product'], $entry['current'])) {
                 $blocks[] = $block + ['cart_item_ids' => array_values(array_filter($entry['cart_ids']))];
             }
         }
@@ -232,6 +271,7 @@ class OfferBlocks
             'savings'      => Millimes::toFloat($card['savings_m']),
             'per_piece'    => Millimes::toFloat(Millimes::divRound($card['total_m'], $card['quantity'])),
             'available'    => $card['available'],
+            'from'         => $card['from'] ?? false,
         ];
     }
 }

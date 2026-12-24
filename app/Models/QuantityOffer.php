@@ -15,7 +15,7 @@ class QuantityOffer extends Model
     public const PRESET_PRICE  = 'quantity_price';    // "Prix par quantité"
     public const PRESETS = [self::PRESET_SECOND, self::PRESET_THIRD, self::PRESET_PRICE];
 
-    public const MAX_QUANTITY = 4;
+    public const MAX_QUANTITY = 7;
 
     protected $fillable = [
         'product_id', 'seller_id', 'preset', 'is_active', 'starts_at', 'ends_at',
