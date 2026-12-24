@@ -104,6 +104,9 @@ class OrderPricing
 
         $lines = [];
         foreach ($rows as $row) {
+            if ($row->isOrphan()) {
+                throw new PricingException(__('messages.checkout.pack_unavailable', ['pack' => $row->pack_name]));
+            }
             if ($row->isPack()) {
                 array_push($lines, ...$this->packLines($row, $userId));
             } else {

@@ -53,6 +53,12 @@ class Cart extends Model
         return $this->belongsTo(ProductVariant::class, 'variant_id');
     }
 
+    /** Neither a product nor a pack: its pack was deleted. */
+    public function isOrphan(): bool
+    {
+        return $this->product_id === null && $this->pack_id === null;
+    }
+
     // New: pack relationship
     public function pack()
     {

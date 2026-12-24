@@ -53,6 +53,14 @@ class CartController extends Controller
             ])
             ->get();
 
+        // A pack deleted while in the cart leaves a row with nothing in it
+        // (carts.pack_id is nullOnDelete): drop it and name it once.
+        [$orphans, $items] = $items->partition(fn ($item) => $item->isOrphan());
+        if ($orphans->isNotEmpty()) {
+            Cart::whereIn('id', $orphans->pluck('id'))->delete();
+        }
+        $items = $items->values();
+
         // Shop names (not the sellers' personal names), one query for the whole cart
         $storeNames = \App\Services\ShopOverview::storeNames(
             $items->map(fn($item) => $item->product?->seller_id)->filter()->all()
@@ -73,6 +81,7 @@ class CartController extends Controller
                 'subtotal' => round($mapped->sum('line_total'), 3),
                 'savings'  => round($mapped->sum(fn ($i) => $i['line_savings'] ?? 0), 3),
                 'promo_ended' => $mapped->filter(fn ($i) => $i['promo_ended'] ?? false)->pluck('name')->values(),
+                'removed_packs' => $orphans->map(fn ($i) => $i->pack_name ?: 'Pack')->values(),
                 // Per shop: multi-item discount / "add another item" hint, and the cart total
                 'summary'     => $summary,
                 'free_delivery' => $summary['free_delivery'],
@@ -223,6 +232,10 @@ class CartController extends Controller
         $item = $this->cartQuery($request)
             ->with(['variant', 'product'])
             ->findOrFail($id);
+
+        if ($item->isOrphan()) {
+            return $this->index($request);
+        }
 
         // Pack rows: just update quantity directly (no stock check per-item)
         if ($item->isPack()) {
