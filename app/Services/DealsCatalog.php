@@ -43,6 +43,40 @@ class DealsCatalog
         return Cache::remember($key, self::CACHE_SECONDS, fn () => $this->buildProducts($limit));
     }
 
+    /**
+     * products() plus the live quantity offers: a product already listed gets its
+     * `quantity_offer` block, the others are added once. Never cached, so an offer
+     * that ends or is paused is gone on the next request.
+     */
+    public function withQuantityOffers(array $products): array
+    {
+        $offers = app(\App\Services\Offers\OfferListing::class)->cards();
+        foreach ($products as &$card) {
+            $card['quantity_offer'] = $offers[$card['id']] ?? null;
+            unset($offers[$card['id']]);
+        }
+        unset($card);
+        return array_merge($products, $this->offerProducts($offers));
+    }
+
+    /**
+     * Product cards for offer products, in the offers' order (suspended or out of
+     * stock products never come out of plainCards()).
+     *
+     * @param array<int, array> $offers OfferListing::cards()
+     */
+    public function offerProducts(array $offers): array
+    {
+        $plain = $this->plainCards(array_keys($offers));
+        $cards = [];
+        foreach ($offers as $id => $offer) {
+            if (isset($plain[$id])) {
+                $cards[$id] = $plain[$id] + ['deal' => null, 'coupon' => null, 'quantity_offer' => $offer];
+            }
+        }
+        return $this->withCardExtras($cards);
+    }
+
     /** Pack cards: price, savings and percent, items (name + image), the shop. */
     public function packs(): array
     {

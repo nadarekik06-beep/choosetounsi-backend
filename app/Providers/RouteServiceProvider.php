@@ -56,6 +56,11 @@ class RouteServiceProvider extends ServiceProvider
         // one IP, so reads get 300/min. Writes (login, register, checkout, forms) stay at 60/min.
         RateLimiter::for('api', function (Request $request) {
             $who = optional($request->user())->id ?: $request->ip();
+            // Price lookups (sent as POST, change nothing) happen on every product view and
+            // selection: their own budget, so they never use up login / checkout writes
+            if ($request->is('api/checkout/quote', 'api/products/*/offer')) {
+                return Limit::perMinute((int) config('app.api_quotes_per_minute', 120))->by('quote:' . $who);
+            }
             return $request->isMethodSafe()
                 ? Limit::perMinute((int) config('app.api_reads_per_minute', 300))->by('read:' . $who)
                 : Limit::perMinute((int) config('app.api_writes_per_minute', 60))->by('write:' . $who);

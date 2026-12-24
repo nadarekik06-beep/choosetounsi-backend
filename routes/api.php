@@ -188,6 +188,7 @@ Route::get('/flash-sales', [PublicPromotionController::class, 'flashSales'])->mi
 Route::get('/discounts', [PublicPromotionController::class, 'discounts'])->middleware('store.cards');
 Route::get('/promo-flyers', [PublicPromotionController::class, 'flyers'])->middleware('throttle:120,1')->middleware('store.cards');
 Route::get('/deals',     [\App\Http\Controllers\Api\DealsController::class, 'index'])->middleware('store.cards');
+Route::get('/offers/products', [\App\Http\Controllers\Api\DealsController::class, 'offerProducts'])->middleware('store.cards');
 Route::get('/promotions/product/{productId}', [PublicPromotionController::class, 'forProduct']);
 Route::get('/sellers/{id}', [PublicSellerController::class, 'show']);
 Route::post('/delivery/register', [DeliveryAuthController::class, 'register']);
