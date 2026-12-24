@@ -89,6 +89,11 @@ class CrossScreenAmountsTest extends TestCase
         } else {
             $client = $this->as($this->customer)->getJson("/api/client/orders/{$res['order_id']}")->assertOk()->json('data');
             $check('buyer order', ['total' => $client['total_amount']], ['total' => $orderTotal]);
+            // An offer line says so; other lines keep their old shape
+            foreach ($client['items'] as $line) {
+                $stored = DB::table('order_items')->where('id', $line['id'])->value('offer_discount_amount');
+                $this->assertSame((float) $stored > 0, isset($line['offer_discount']), "{$case}: offer shown on the buyer line");
+            }
         }
 
         $view = $this->as($seller)->getJson("/api/seller/orders/{$so->id}")->assertOk()->json('data');

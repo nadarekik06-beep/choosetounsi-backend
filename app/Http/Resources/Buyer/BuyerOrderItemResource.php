@@ -43,6 +43,11 @@ class BuyerOrderItemResource extends JsonResource
             'total'                => $item->clientTotal(),
             'discount_amount'      => round((float) ($item->discount_amount ?? 0), 3),   // the buyer's coupon share
             'seller_order_id'      => $item->seller_order_id,
+        ] + ($item->offer_snapshot !== null ? [
+            // Quantity offer frozen at checkout: the line total is already after it
+            'offer_label'          => $item->offer_snapshot['label'] ?? null,
+            'offer_discount'       => \App\Support\Millimes::toFloat($item->offer_snapshot['discount_m']),
+        ] : []) + [
             'seller_order_status'  => $so?->status,
             'seller_order_payment' => $so?->payment_status,
             'product'              => $item->product ? [
