@@ -92,6 +92,8 @@ Route::get('/products/{slug}/complementary', [ProductRecommendationController::c
 Route::get('/products/{slug}/from-seller',   [ProductRecommendationController::class, 'fromSeller'])->middleware('store.cards');
 Route::get('/products/{slug}/recommended',   [ProductRecommendationController::class, 'recommended'])->middleware('store.cards');
 
+// Quantity offer cards for the pieces chosen (amounts from OrderPricing)
+Route::post('/products/{id}/offer', [\App\Http\Controllers\Api\OfferController::class, 'show'])->whereNumber('id');
 Route::get('/products/{slug}',   [ProductController::class, 'show'])->middleware('store.cards');
 
 Route::get('/categories',                 [CategoryController::class, 'index']);

@@ -56,7 +56,8 @@ class ComplaintController extends Controller
             $items = $this->returnableLines($order)->map(fn(array $l) => [
                 // What the buyer saw (delivery included on current orders), never the seller's base price
                 'unit_price' => $l['line']->clientUnitPrice(),
-                'total'      => round($l['line']->clientUnitPrice() * $l['line']->ordered_quantity, 3),
+                // Offer lines: the stored amount (their unit price is a rounded figure)
+                'total'      => $l['line']->offer_snapshot ? $l['line']->clientTotal() : round($l['line']->clientUnitPrice() * $l['line']->ordered_quantity, 3),
             ] + $l['line']->purchaseSnapshot() + [
                 'returnable_quantity' => $l['returnable'],
                 'paid_unit_price'     => $l['paid_unit_price'],

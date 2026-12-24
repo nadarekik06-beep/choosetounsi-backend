@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\Client;
 
 use App\Http\Controllers\Controller;
 use App\Models\Cart;
+use App\Services\Offers\OfferBlocks;
+use App\Support\Millimes;
 use App\Models\Pack;
 use App\Models\PackItem;
 use App\Models\Product;
@@ -71,11 +73,13 @@ class CartController extends Controller
             : $this->formatCartItem($item, $storeNames)
         );
         // Per shop: multi-item discount / "add another item" hint, delivery, and the cart total
-        $summary = $this->pricing->cartSummary($items);
+        $summary = $this->withOfferSavings($this->pricing->cartSummary($items), $items, $request);
 
         return response()->json([
             'success' => true,
             'data'    => [
+                // One block per product with a quantity offer, shown under its line
+                'offers'    => app(OfferBlocks::class)->forCart($items),
                 'items'    => $mapped,
                 'count'    => $mapped->sum('quantity'),
                 'subtotal' => round($mapped->sum('line_total'), 3),
@@ -104,7 +108,21 @@ class CartController extends Controller
             ->with(['product', 'variant', 'pack.items.product'])
             ->get();
 
-        return response()->json(['success' => true, 'data' => $this->pricing->cartSummary($rows)]);
+        return response()->json(['success' => true, 'data' => $this->withOfferSavings($this->pricing->cartSummary($rows), $rows, $request)]);
+    }
+
+    /** Quantity offers in the drawer: one saving per shop, taken off the total. */
+    private function withOfferSavings(array $summary, $rows, Request $request): array
+    {
+        $savings = app(OfferBlocks::class)->cartSavings(collect($rows), $request->user()?->id);
+        $totalM  = array_sum($savings);
+        foreach ($summary['shops'] as &$shop) {
+            $shop['offer_discount'] = Millimes::toFloat($savings[(int) $shop['seller_id']] ?? 0);
+        }
+        unset($shop);
+        $summary['offer_discount'] = Millimes::toFloat($totalM);
+        $summary['total'] = Millimes::toFloat(Millimes::of($summary['total']) - $totalM);
+        return $summary;
     }
 
     /**

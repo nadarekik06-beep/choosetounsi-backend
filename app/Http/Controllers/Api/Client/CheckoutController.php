@@ -104,7 +104,8 @@ class CheckoutController extends Controller
 
         return response()->json([
             'success' => true,
-            'data'    => $this->pricing->present($quote) + ['payment_methods' => $this->paymentMethods->all()],
+            'data'    => $this->pricing->present($quote) + ['payment_methods' => $this->paymentMethods->all()]
+                + ['offers' => app(\App\Services\Offers\OfferBlocks::class)->forQuote($quote)],
         ]);
     }
 

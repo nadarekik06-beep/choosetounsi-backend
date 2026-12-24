@@ -345,6 +345,9 @@ class ProductController extends Controller
             $product->incrementViews();
         }
 
+        // "Disponible aussi en pack" below the buttons
+        $product->setAttribute('in_packs', app(\App\Services\Offers\OfferBlocks::class)->packsFor($product));
+
         // ── Attribute data (non-variant informational attributes) ──────────
         $product->attribute_data = $product->attributeValues
             ->reject(fn($pav) => optional($pav->attribute)->slug === \App\Support\Multicolor::LABEL_ATTRIBUTE)

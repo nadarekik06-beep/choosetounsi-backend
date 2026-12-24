@@ -20,7 +20,8 @@ class StoreBrandedCards
         $response = $next($request);
 
         if ($response instanceof JsonResponse && $response->isSuccessful()) {
-            $response->setData(StoreCards::brandPayload($response->getData()));
+            // Then the small "2e à -50 %" badge of products with a live quantity offer
+            $response->setData(\App\Support\OfferBadges::apply(StoreCards::brandPayload($response->getData())));
         }
 
         return $response;
