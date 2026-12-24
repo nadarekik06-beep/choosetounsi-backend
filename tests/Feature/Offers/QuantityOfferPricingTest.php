@@ -231,4 +231,51 @@ class QuantityOfferPricingTest extends TestCase
             ->assertCreated()->json();
         $this->assertOrderMoney($res, $seller, '60.000', '9.000', '51.000', '68.000');
     }
+
+    public function test_upsizing_a_parcel_asks_first_with_the_amount_lost(): void
+    {
+        $this->setSizeFees(['S' => [8, 8, 4, 6], 'L' => [11, 11, 4, 6], 'XL' => [15, 15, 4, 6]]);
+        $seller  = $this->seller('free');
+        $product = $this->product($seller, 40);
+        $this->offer($product);
+        $this->addToCart($product, 2);
+        $res = $this->checkout();
+        $so  = $this->parcel($res['order_id'], $seller);
+        $url = "/api/admin/seller-orders/{$so->id}/parcel-size";
+
+        $this->as($this->admin)->putJson($url, ['size' => 'L', 'confirm_loss' => false])
+            ->assertStatus(409)->assertJsonPath('amount_lost', 3);
+        $this->assertSame('S', $this->fresh($so)->parcel_size);
+        $this->as($this->admin)->putJson($url, ['size' => 'L', 'confirm_loss' => true])->assertOk();
+        $this->assertSame(self::m($so->cod_amount), self::m($this->fresh($so)->cod_amount));
+    }
+
+    public function test_the_finance_check_passes_on_offer_orders(): void
+    {
+        $seller  = $this->seller('free');
+        $product = $this->product($seller, 40);
+        $this->offer($product, QuantityOffer::PRESET_THIRD);
+        $this->addToCart($product, 3);
+        $this->checkout();
+        $this->artisan('finance:check', ['--offers' => true])->assertExitCode(0);
+    }
+
+    public function test_a_bigger_parcel_on_a_tier_is_paid_by_the_buyer_or_the_tier_is_hidden(): void
+    {
+        $this->setSizeFees(['S' => [8, 8, 4, 6], 'L' => [11, 11, 4, 6], 'XL' => [40, 40, 4, 6]]);
+        $seller  = $this->seller('free');
+        $product = $this->product($seller, 40);
+        $this->offer($product, QuantityOffer::PRESET_SECOND, ['tiers' => [['quantity' => 2, 'parcel_size' => 'L']]]);
+        $this->addToCart($product, 2);
+        $res = $this->checkout();
+        $this->assertOrderMoney($res, $seller, '60.000', '9.000', '51.000', '71.000');
+
+        // XL costs 32.000 more than S: no longer a saving (60 + 40 ≥ 80 + 8)
+        $this->offer($product, QuantityOffer::PRESET_SECOND, ['tiers' => [['quantity' => 2, 'parcel_size' => 'XL']], 'is_active' => false]);
+        \App\Models\QuantityOffer::where('product_id', $product->id)->update(['is_active' => false]);
+        \App\Models\QuantityOffer::where('product_id', $product->id)->latest('id')->first()->update(['is_active' => true]);
+        \App\Models\Cart::where('user_id', $this->customer->id)->delete();
+        $this->addToCart($product, 2);
+        $this->assertEquals(88, $this->quote()['total']);
+    }
 }

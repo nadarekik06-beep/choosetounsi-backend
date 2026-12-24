@@ -176,7 +176,10 @@ class ExchangeCatalog
             $paidM = $baseM + $this->pricing->feeM($line->parcel_size ?: ($line->product ? $this->pricing->sizeOf($line->product) : \App\Support\ParcelSize::DEFAULT));
         }
 
-        return ['basis' => $separate ? 'separate' : 'included', 'paid_m' => $paidM, 'seller_m' => $baseM + $funded];
+        // Bought with a quantity offer: the normal price of the piece (what it is exchanged at)
+        $normalM = isset($line->offer_snapshot['unit_price_m']) ? (int) $line->offer_snapshot['unit_price_m'] : null;
+
+        return ['basis' => $separate ? 'separate' : 'included', 'paid_m' => $paidM, 'seller_m' => $baseM + $funded, 'normal_m' => $normalM];
     }
 
     /**
@@ -279,6 +282,13 @@ class ExchangeCatalog
         // Made to order counts as available whatever its stored stock
         $stock  = $product->orderableUnits($variant);
         $diffM  = $priceM - $ctx['reference']['paid_m'];
+        // Offer piece swapped for the same product at the same normal price: nothing to pay,
+        // even when that piece was discounted or free (the exchange fee stays as usual)
+        if (($ctx['reference']['normal_m'] ?? null) !== null && (int) $product->id === (int) $ctx['line']->product_id
+            && Millimes::of($base) === $ctx['reference']['normal_m']) {
+            $priceM = $ctx['reference']['paid_m'];
+            $diffM  = 0;
+        }
 
         $why = $stock < $ctx['quantity'] ? 'out_of_stock' : ($diffM < 0 ? 'lower_price' : null);
 

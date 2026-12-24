@@ -223,7 +223,20 @@ class IntigoController extends Controller
      */
     public function setSize(Request $request, int $id, DeliverySettings $settings): JsonResponse
     {
-        $data = $request->validate(['size' => 'required|in:' . implode(',', ParcelSize::ALL)]);
+        $data = $request->validate(['size' => 'required|in:' . implode(',', ParcelSize::ALL), 'confirm_loss' => 'nullable|boolean']);
+
+        // A bigger parcel costs the platform more and the buyer pays nothing extra:
+        // the admin screen asks for confirmation with the amount first
+        if ($request->has('confirm_loss') && !$request->boolean('confirm_loss')) {
+            $so   = SellerOrder::findOrFail($id);
+            $lost = $settings->agencyCost($data['size']) - Millimes::of($so->getAttribute('shipping_cost') ?? 0);
+            if ($so->parcel_size !== $data['size'] && $lost > 0) {
+                return response()->json([
+                    'success' => false, 'needs_confirmation' => true, 'amount_lost' => Millimes::toFloat($lost),
+                    'message' => 'A bigger parcel costs ' . Millimes::toDecimal($lost) . ' DT more. The client total does not change: this amount is lost by the platform.',
+                ], 409);
+            }
+        }
 
         $result = DB::transaction(function () use ($id, $data, $settings) {
             $so = SellerOrder::whereKey($id)->lockForUpdate()->firstOrFail();

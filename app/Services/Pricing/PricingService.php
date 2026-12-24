@@ -436,7 +436,7 @@ class PricingService
      * @param  array<int, int> $minus
      * @return array{units: int, parcel_fee_m: int, included_fees_total_m: int, multi_item_discount_m: int, fee_delta_m: int}|null
      */
-    public function recomputeParcel(int $sellerOrderId, array $minus = [], bool $persist = false): ?array
+    public function recomputeParcel(int $sellerOrderId, array $minus = [], bool $persist = false, array $sizes = []): ?array
     {
         $so = DB::table('seller_orders')->where('id', $sellerOrderId)->first();
         if (!$so || ($so->pricing_model ?? null) !== self::MODEL_INCLUDED) {
@@ -454,7 +454,11 @@ class PricingService
         $units = $lineFees = $groups = [];
         foreach ($lines as $line) {
             $qty  = max(0, (int) $line->quantity - (int) ($minus[$line->id] ?? 0));
-            $size = ParcelSize::normalize($line->parcel_size);
+            // $sizes: a return that loses an offer tier puts the kept line back to its own size
+            $size = ParcelSize::normalize($sizes[$line->id] ?? $line->parcel_size);
+            if (isset($sizes[$line->id]) && $size !== ParcelSize::normalize($line->parcel_size) && isset($rates[$size])) {
+                $line->included_fee = Millimes::toDecimal((int) $rates[$size]);
+            }
             if ($line->pack_group !== null && $line->included_fee === null) {
                 $groups[$line->pack_group][] = ['id' => (int) $line->id, 'qty' => $qty, 'size' => $size,
                     'weight' => max(0, Millimes::of($line->total)), 'packs' => max(1, (int) $line->pack_units)];

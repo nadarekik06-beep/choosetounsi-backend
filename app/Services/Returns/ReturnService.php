@@ -16,6 +16,7 @@ use App\Notifications\Buyer\ComplaintNotification;
 use App\Notifications\ComplaintCreatedNotification;
 use App\Notifications\Returns\ReturnAdminNotification;
 use App\Notifications\Returns\ReturnSellerNotification;
+use App\Services\Offers\OfferReturns;
 use App\Services\Notifications\BuyerNotifier;
 use App\Services\PromotionService;
 use App\Services\WalletService;
@@ -179,6 +180,10 @@ class ReturnService
                 ]);
                 $complaint->update(['reference' => Complaint::nextReference($complaint->id)]);
 
+                // Change of mind on offer pieces: price paid − price of what is kept
+                $atFault = !$exchange && $this->sellerAtFault($complaint->complaint_type, $complaint->shipping_payer);
+                $plan = $this->offerPlan($allLines, $group, $quantities, $reserved, !$exchange && !$atFault);
+
                 $amount = 0.0;
                 foreach ($group as $line) {
                     $qty = (int) $quantities[$line->id];
@@ -186,7 +191,7 @@ class ReturnService
                     if ($qty < 1 || $qty > $left) {
                         throw new ReturnException(__('messages.complaint.quantity_too_high', ['item' => $line->product_name]));
                     }
-                    $share = $this->share($line, $qty);
+                    $share = $plan['shares'][$line->id] ?? $this->share($line, $qty);
                     $amount += $share['net_amount'];
                     ComplaintItem::create(['complaint_id' => $complaint->id, 'order_item_id' => $line->id, 'quantity' => $qty]
                         + $share + ($replacements[$line->id] ?? []));
@@ -197,8 +202,12 @@ class ReturnService
                 $isFull     = $shopLines->every(fn($l) => (int) ($quantities[$l->id] ?? 0) + (int) ($reserved[$l->id] ?? 0) >= (int) $l->quantity);
                 $fresh      = $complaint->fresh();
                 // Delivery included in the prices: the parcel fee the returned units free up is refunded too
-                $amount += $this->deliveryRefundPreview((int) $soId, $group, $quantities,
-                    !$exchange && $this->sellerAtFault($complaint->complaint_type, $complaint->shipping_payer));
+                $amount += $this->deliveryRefundPreview((int) $soId, $group, $quantities, $atFault, $plan['sizes']);
+
+                // Nothing to give back (e.g. 1 of 3 with "3rd free"): no request, an exchange instead
+                if ($plan['shares'] && Millimes::of(round($amount, 3)) <= 0) {
+                    throw new ReturnException(__('messages.offers.refund_nothing'));
+                }
 
                 $complaint->update([
                     'return_scope'       => $isFull ? 'full' : 'partial',
@@ -233,17 +242,22 @@ class ReturnService
             : Complaint::payerFor($complaintType);
         $settings = app(\App\Services\Delivery\DeliverySettings::class);
 
+        $allLines = OrderItem::where('order_id', $order->id)->get();
+        $reserved = $this->reservedQuantities($order->id);
+        $nothing = false;
         $items = $fees = $refund = 0;
         foreach ($lines->groupBy(fn ($l) => $l->seller_order_id ?? 0) as $soId => $group) {
+            $atFault = $resolution !== Complaint::RESOLUTION_EXCHANGE && $this->sellerAtFault($complaintType, $payer);
+            $plan = $this->offerPlan($allLines, $group, $quantities, $reserved, $resolution !== Complaint::RESOLUTION_EXCHANGE && !$atFault);
             $amount = 0;
             foreach ($group as $line) {
                 $qty = min((int) $quantities[$line->id], (int) $line->quantity);
                 if ($qty > 0) {
-                    $amount += Millimes::of($this->share($line, $qty)['net_amount']);
+                    $amount += Millimes::of(($plan['shares'][$line->id] ?? $this->share($line, $qty))['net_amount']);
                 }
             }
-            $amount += Millimes::of($this->deliveryRefundPreview((int) $soId, $group, $quantities,
-                $resolution !== Complaint::RESOLUTION_EXCHANGE && $this->sellerAtFault($complaintType, $payer)));
+            $amount += Millimes::of($this->deliveryRefundPreview((int) $soId, $group, $quantities, $atFault, $plan['sizes']));
+            $nothing = $nothing || ($plan['shares'] && $amount <= 0);
             $size = \App\Support\ParcelSize::largest(
                 DB::table('products')->whereIn('id', $group->pluck('product_id'))->pluck('parcel_size')->all() ?: [\App\Support\ParcelSize::DEFAULT]
             );
@@ -275,6 +289,10 @@ class ReturnService
         $out['deductions'] = $out['client_fee'] > 0
             ? [['key' => $resolution === Complaint::RESOLUTION_EXCHANGE ? 'exchange_fee' : 'return_fee', 'amount' => -$out['client_fee']]]
             : [];
+        // Offer pieces that are worth nothing to return: the form explains and offers an exchange
+        if ($nothing) {
+            $out['refund_blocked'] = __('messages.offers.refund_nothing');
+        }
         return $out;
     }
 
@@ -1356,13 +1374,18 @@ class ReturnService
         $fullyReturned = [];
         $bySellerOrder = [];
 
+        // Offer pieces returned by choice: the kept lines are re-priced without the lost tier
+        $atFault = $this->sellerAtFault($complaint->complaint_type, $complaint->shipping_payer, $complaint);
+        $take = $items->mapWithKeys(fn ($i) => [$i->order_item_id => min((int) $i->quantity, (int) ($lines[$i->order_item_id]->quantity ?? 0))])->all();
+        $plan = $this->offerPlan(OrderItem::where('order_id', $complaint->order_id)->get(), $lines->values(), $take, [], !$complaint->isExchange() && !$atFault);
+
         foreach ($items as $item) {
             $line = $lines[$item->order_item_id] ?? null;
             if (!$line) continue;
             $qty = min((int) $item->quantity, (int) $line->quantity);
             if ($qty <= 0) continue;
 
-            $share = $this->share($line, $qty);
+            $share = $plan['shares'][$line->id] ?? $this->share($line, $qty);
             $item->update($share);
             $funded = $this->fundedShare($line, $qty);
 
@@ -1391,6 +1414,19 @@ class ReturnService
             }
             $bySellerOrder[$line->seller_order_id ?? 0]['funded_m'] = ($bySellerOrder[$line->seller_order_id ?? 0]['funded_m'] ?? 0) + $funded;
         }
+
+        // Every line of a re-priced offer group takes its new amounts (their sum = old − refunded)
+        foreach ($plan['after'] as $lineId => $new) {
+            DB::table('order_items')->where('id', $lineId)->update([
+                'total'             => Millimes::toDecimal($new['total']),
+                'discount_amount'   => Millimes::toDecimal($new['discount']),
+                'net_total'         => Millimes::toDecimal($new['net']),
+                'commission_amount' => Millimes::toDecimal($new['commission']),
+                'seller_amount'     => Millimes::toDecimal($new['net'] - $new['commission']),
+                'updated_at'        => now(),
+            ]);
+        }
+        $this->offerParcelSizes($plan['sizes']);
 
         if ($fullyReturned) {
             app(PromotionService::class)->releaseForOrderItems($fullyReturned);
@@ -1486,7 +1522,7 @@ class ReturnService
      * Separate parcels: their fee, only on a full return with the seller at fault
      * (sellerAtFault()). 0 for orders placed before delivery was included.
      */
-    private function deliveryRefundPreview(int $soId, Collection $lines, array $quantities, bool $sellerAtFault = false): float
+    private function deliveryRefundPreview(int $soId, Collection $lines, array $quantities, bool $sellerAtFault = false, array $sizes = []): float
     {
         if (!$soId) {
             return 0.0;
@@ -1495,7 +1531,7 @@ class ReturnService
         foreach ($lines as $line) {
             $minus[$line->id] = (int) ($quantities[$line->id] ?? 0);
         }
-        $r = app(\App\Services\Pricing\PricingService::class)->recomputeParcel($soId, $minus);
+        $r = app(\App\Services\Pricing\PricingService::class)->recomputeParcel($soId, $minus, false, $sizes);
         if ($r) {
             return Millimes::toFloat($r['fee_delta_m']);
         }
@@ -1750,6 +1786,31 @@ class ReturnService
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────
+
+    /** OfferReturns::plan() for one parcel's returned lines; empty unless it is a change of mind. */
+    private function offerPlan(Collection $allLines, Collection $group, array $quantities, array $reserved, bool $changedMind): array
+    {
+        if (!$changedMind) {
+            return ['shares' => [], 'after' => [], 'sizes' => []];
+        }
+        $take = $group->mapWithKeys(fn ($l) => [$l->id => (int) ($quantities[$l->id] ?? 0)])->all();
+        return app(OfferReturns::class)->plan($allLines, $take, $reserved);
+    }
+
+    /** A lost tier no longer needs its bigger parcel: the kept lines go back to their own size. */
+    private function offerParcelSizes(array $sizes): void
+    {
+        foreach ($sizes as $lineId => $size) {
+            $line = DB::table('order_items')->where('id', $lineId)->first(['parcel_size', 'seller_order_id', 'included_fee']);
+            if (!$line || $line->parcel_size === $size) continue;
+            $update = ['parcel_size' => $size];
+            if ($line->included_fee !== null) {
+                $rates = (array) json_decode((string) DB::table('seller_orders')->where('id', $line->seller_order_id)->value('fee_rates'), true);
+                if (isset($rates[$size])) $update['included_fee'] = $rates[$size];
+            }
+            DB::table('order_items')->where('id', $lineId)->update($update);
+        }
+    }
 
     /**
      * Money of $qty units of a line, as paid (proportional share of the line's
