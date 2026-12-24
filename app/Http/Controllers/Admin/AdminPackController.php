@@ -96,7 +96,7 @@ class AdminPackController extends Controller
     public function show(int $id)
     {
         $pack = Pack::with([
-            'seller:id,name,email,plan,created_at',
+            'seller:id,name,email,created_at',
             'items' => fn($q) => $q->orderBy('order')->with([
                 'product:id,name,slug,price,is_active,is_approved,is_made_to_order,preparation_days',
                 'product.primaryImage',

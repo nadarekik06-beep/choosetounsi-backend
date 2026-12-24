@@ -63,6 +63,8 @@ class QuantityOfferManagementTest extends TestCase
             ->assertCreated()->json('data.id');
         $pack = Pack::find($packId);
         $this->assertSame([$seller->id, true, 'admin'], [$pack->seller_id, (bool) $pack->is_approved, $pack->created_by_role]);
+        // The pack details (admin drawer and edit form) used to fail on a missing users.plan column
+        $this->as($this->admin)->getJson("/api/admin/packs/{$packId}")->assertOk()->assertJsonCount(2, 'data.items');
         $this->as($this->admin)->postJson("/api/admin/packs/{$packId}", ['pack_price' => '50'])->assertOk();
         Notification::assertSentTo($seller, AdminChangedSellerOffer::class);
     }
