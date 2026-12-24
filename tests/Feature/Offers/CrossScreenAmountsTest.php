@@ -44,6 +44,9 @@ class CrossScreenAmountsTest extends TestCase
             ['separate: one, no offer',              '40.000',  '6.000',   '34.000', '48.000'],
             ['separate: 2nd -50%',                   '60.000',  '9.000',   '51.000', '68.000'],
             ['separate: 3rd free',                   '80.000',  '12.000',  '68.000', '88.000'],
+            // S fee 8, tier size L: fee 10 and Intigo cost 10 — the buyer pays the L fee
+            ['2nd -50%, tier size L',                '60.000',  '9.000',   '51.000', '70.000'],
+            ['separate: 2nd -50%, tier size L',      '60.000',  '9.000',   '51.000', '70.000'],
             ['price by quantity (2 = 70)',           '70.000',  '10.500',  '59.500', '78.000'],
             ['3rd free, 4 pieces',                   '120.000', '18.000',  '102.000', '128.000'],
             ['3rd free, 5 pieces',                   '160.000', '24.000',  '136.000', '168.000'],
@@ -108,6 +111,12 @@ class CrossScreenAmountsTest extends TestCase
         $check('admin order', ['cod' => $parcel['cod_amount'], 'commission' => $parcel['commission_amount'], 'payout' => $parcel['seller_net_amount']],
             $pick(['cod', 'commission', 'payout']));
         $check('Intigo body (fake)', ['cod' => $parcel['intigo']['payload']['price']], $pick(['cod']));
+        if (str_ends_with($case, 'tier size L')) {
+            $row = $this->fresh($so);
+            $this->assertSame('L', $row->parcel_size);
+            $this->assertSame(\App\Support\ParcelSize::packageSize('L'), $parcel['intigo']['payload']['package_size'], 'size sent to Intigo');
+            $this->assertSame(self::m('10'), self::m($row->shipping_cost), 'Intigo cost of the L parcel');
+        }
 
         $order = Order::find($res['order_id']);
         $slip = app(DeliveryDocumentService::class)->money($order, SellerOrder::find($so->id));
@@ -191,12 +200,47 @@ class CrossScreenAmountsTest extends TestCase
         $this->assertSame(1, DB::table('orders')->where('user_id', $this->customer->id)->count());
     }
 
+    public function test_a_tier_that_is_no_longer_a_saving_is_hidden(): void
+    {
+        foreach ([false, true] as $separate) {
+            // [L fee, tier shown]: 2 pieces cost 88 without the offer, 60 + L fee with it
+            foreach ([['10', true], ['27.999', true], ['28', false], ['40', false]] as [$fee, $shown]) {
+                $this->setSizeFees(['S' => [8, 8, 4, 6], 'L' => [$fee, $fee, 4, 6], 'XL' => [50, 50, 4, 6]]);
+                $seller = $this->seller('free');
+                if ($separate) $this->separateSeller($seller);
+                $product = $this->product($seller, 40);
+                $this->offer($product, QuantityOffer::PRESET_SECOND, ['tiers' => [['quantity' => 2, 'parcel_size' => 'L']]]);
+                $cards = collect($this->as($this->customer)->postJson("/api/products/{$product->id}/offer")->assertOk()->json('data.cards') ?? [])->keyBy('quantity');
+                $this->assertSame($shown, ($cards[2]['savings'] ?? 0) > 0, "L fee {$fee}, " . ($separate ? 'separate' : 'included') . ': ' . json_encode($cards->all()));
+            }
+        }
+    }
+
+    public function test_the_admin_upsize_warning_shows_the_loss_on_an_offer_order(): void
+    {
+        $this->setSizeFees(['S' => [8, 8, 4, 6], 'L' => [10, 10, 4, 6], 'XL' => [15, 15, 4, 6]]);
+        $seller  = $this->seller('free');
+        $product = $this->product($seller, 40);
+        $this->offer($product);
+        $this->addToCart($product, 2);
+        $so = $this->parcel($this->checkout()['order_id'], $seller);
+        $url = "/api/admin/seller-orders/{$so->id}/parcel-size";
+
+        $this->as($this->admin)->putJson($url, ['size' => 'L', 'confirm_loss' => false])->assertStatus(409)->assertJsonPath('amount_lost', 2);
+        $this->assertSame('S', $this->fresh($so)->parcel_size);
+        $this->as($this->admin)->putJson($url, ['size' => 'L', 'confirm_loss' => true])->assertOk();
+        $this->assertSame(self::m('68'), self::m($this->fresh($so)->cod_amount));
+    }
+
     /** @return array{0: array{order_id:int, total:mixed, guest:bool}, 1: User} */
     private function place(string $case): array
     {
         $seller = $this->seller('free');
         if (str_starts_with($case, 'separate')) $this->separateSeller($seller);
         $product = $this->product($seller, 40);
+        if (str_ends_with($case, 'tier size L')) {
+            $this->setSizeFees(['S' => [8, 8, 4, 6], 'L' => [10, 10, 4, 6], 'XL' => [15, 15, 4, 6]]);
+        }
         $done = fn (array $res, bool $guest = false) => [['order_id' => $res['order_id'] ?? $res['id'], 'total' => $res['total'], 'guest' => $guest], $seller];
 
         if ($case === 'pack') {
@@ -231,7 +275,8 @@ class CrossScreenAmountsTest extends TestCase
         if (!str_contains($case, 'no offer')) {
             $offer = $case === 'price by quantity (2 = 70)'
                 ? $this->offer($product, QuantityOffer::PRESET_PRICE, ['tiers' => [['quantity' => 2, 'value' => '70']]])
-                : $this->offer($product, $third ? QuantityOffer::PRESET_THIRD : QuantityOffer::PRESET_SECOND);
+                : $this->offer($product, $third ? QuantityOffer::PRESET_THIRD : QuantityOffer::PRESET_SECOND,
+                    str_ends_with($case, 'tier size L') ? ['tiers' => [['quantity' => 2, 'parcel_size' => 'L']]] : []);
         }
         $qty = preg_match('/(\d+) pieces/', $case, $m) ? (int) $m[1]
             : (str_contains($case, 'no offer') ? 1 : ($third ? 3 : 2));
