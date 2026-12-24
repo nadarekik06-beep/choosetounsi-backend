@@ -8,6 +8,8 @@ use App\Models\Pack;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Promotion;
+use App\Services\Offers\OfferCalculator;
+use App\Services\Offers\QuantityOfferService;
 use App\Exceptions\FlashCustomerLimit;
 use App\Services\CommissionService;
 use App\Services\CouponService;
@@ -25,6 +27,12 @@ use Illuminate\Support\Collection;
  * The single source of truth for what an order costs (quote AND order):
  * the storefront only displays this, and checkout recomputes it when the
  * order is placed. All money is integer millimes (App\Support\Millimes).
+ *
+ * Quantity offers ("Offre quantité", same product, several units): units count per
+ * product across its variants; the offer applies only when it beats what the buyer
+ * already gets (promotion or coupon), never during a flash sale. An offer line keeps
+ * unit_m = the normal price and total_m = units × price − its share of the discount;
+ * commission is on that amount, with the rate chosen from the normal price.
  *
  * One discount per line, never stacked (AUDIT_DISCOUNTS §3):
  *   pack row      → the pack price, spread over its lines (nothing else applies)
@@ -86,6 +94,7 @@ class OrderPricing
         private DeliverySettings  $delivery,
         private PricingService    $pricing,
         private DeliveryMode      $modes,
+        private QuantityOfferService $offers,
     ) {}
 
     // ── Entry points ─────────────────────────────────────────────────────────
@@ -120,10 +129,23 @@ class OrderPricing
 
     public function forBuyNow(Product $product, ?ProductVariant $variant, int $quantity, ?string $couponCode, ?int $userId, string $paymentMethod = 'cod', ?string $guestPhone = null): array
     {
-        $line = $this->productLine($product, $variant, $quantity, $userId, 'buy_now', null);
-        $this->checkFlashLimits([$line], $userId, $guestPhone);
+        return $this->forBuyNowPieces($product, [['variant' => $variant, 'quantity' => $quantity]], $couponCode, $userId, $paymentMethod, $guestPhone);
+    }
 
-        if ($couponCode !== null && $couponCode !== '' && $line['seller_id'] === null) {
+    /**
+     * "Buy now" of one product, possibly in several colors / sizes.
+     *
+     * @param array<int, array{variant: ?ProductVariant, quantity: int}> $pieces one entry per variant
+     */
+    public function forBuyNowPieces(Product $product, array $pieces, ?string $couponCode, ?int $userId, string $paymentMethod = 'cod', ?string $guestPhone = null): array
+    {
+        $lines = [];
+        foreach (array_values($pieces) as $i => $piece) {
+            $lines[] = $this->productLine($product, $piece['variant'], (int) $piece['quantity'], $userId, $i ? "buy_now{$i}" : 'buy_now', null);
+        }
+        $this->checkFlashLimits($lines, $userId, $guestPhone);
+
+        if ($couponCode !== null && $couponCode !== '' && $lines[0]['seller_id'] === null) {
             throw new PricingException(__('messages.checkout.no_coupon_platform'));
         }
         $codes = [];
@@ -134,13 +156,56 @@ class OrderPricing
             $codes = $this->resolveCodes([$couponCode]);
         }
 
-        return $this->build([$line], $codes, $userId, $paymentMethod, $guestPhone);
+        return $this->build($lines, $codes, $userId, $paymentMethod, $guestPhone);
+    }
+
+    /**
+     * What some units of one product cost on their own, with or without its offer,
+     * priced exactly like an order (product page and cart cards). No stock or
+     * ownership checks: nothing is reserved.
+     *
+     * @param array<int, array{variant: ?ProductVariant, quantity: int}> $pieces
+     */
+    public function forPieces(Product $product, array $pieces, bool $withOffers = true): array
+    {
+        $lines = [];
+        foreach (array_values($pieces) as $i => $piece) {
+            $lines[] = $this->productLine($product, $piece['variant'], (int) $piece['quantity'], null, "preview{$i}", null, null, true);
+        }
+        return $this->build($lines, [], null, 'cod', null, $withOffers);
+    }
+
+    /**
+     * The cart's money for the drawer: the same pricing as checkout, but a row
+     * that cannot be ordered right now (stock) is still priced instead of refused.
+     * Rows with nothing to price (unavailable product or pack) are left out.
+     * $extra = ['product_id' => .., 'variant' => .., 'quantity' => ..] adds units (suggestions).
+     */
+    public function forCartPreview(Collection $rows, ?int $userId, bool $withOffers = true, ?array $extra = null): ?array
+    {
+        $lines = [];
+        foreach ($rows as $row) {
+            try {
+                if ($row->isOrphan()) continue;
+                if ($row->isPack()) {
+                    array_push($lines, ...$this->packLines($row, $userId));
+                    continue;
+                }
+                $lines[] = $this->productLine($row->product, $row->variant, (int) $row->quantity, $userId, 'c' . $row->id, $row->id, $row, true);
+            } catch (PricingException $e) {
+                continue;
+            }
+        }
+        if ($extra) {
+            $lines[] = $this->productLine($extra['product'], $extra['variant'], (int) $extra['quantity'], null, 'extra', null, null, true);
+        }
+        return $lines ? $this->build($lines, [], $userId, 'cod', null, $withOffers) : null;
     }
 
     // ── Lines ────────────────────────────────────────────────────────────────
 
     /** $row: the cart row, to tell the buyer when the promotion it was added with has ended. */
-    private function productLine(?Product $product, ?ProductVariant $variant, int $qty, ?int $userId, string $key, ?int $cartId, ?Cart $row = null): array
+    private function productLine(?Product $product, ?ProductVariant $variant, int $qty, ?int $userId, string $key, ?int $cartId, ?Cart $row = null, bool $lenient = false): array
     {
         if (!$product || !$product->is_approved || !$product->is_active) {
             throw new PricingException($product
@@ -157,7 +222,7 @@ class OrderPricing
             throw new PricingException(__('messages.checkout.product_unavailable'));
         }
         $stock = $product->orderableUnits($variant);
-        if ($stock < $qty) {
+        if ($stock < $qty && !$lenient) {
             $label = $variant ? "\"{$product->name}\" ({$variant->label})" : "\"{$product->name}\"";
             throw new PricingException(__('messages.checkout.stock_requested', ['label' => $label, 'stock' => $stock, 'requested' => $qty]));
         }
@@ -406,6 +471,128 @@ class OrderPricing
         }
     }
 
+    // ── Quantity offers ──────────────────────────────────────────────────────
+
+    /**
+     * The parcel's lines with every beneficial quantity offer applied (null when
+     * none is). Product lines of one product are one group across variants.
+     */
+    private function withOffers(array $lines, CarbonInterface $at): ?array
+    {
+        $groups = [];
+        foreach ($lines as $i => $line) {
+            if ($line['kind'] === 'product') {
+                $groups[$line['product']->id][] = $i;
+            }
+        }
+        $offers = $this->offers->liveFor(array_keys($groups), $at);
+        if (!$offers) {
+            return null;
+        }
+        $applied = false;
+        $size    = ParcelSize::largest(array_column($lines, 'size'));
+        foreach ($offers as $productId => $offer) {
+            $indexes = $groups[$productId] ?? [];
+            $rules   = QuantityOfferService::rules($offer);
+            if (!$indexes || !$rules) continue;
+
+            $units = $lineOf = [];
+            $payM  = 0;                       // what these lines cost without the offer
+            foreach ($indexes as $i) {
+                $line = $lines[$i];
+                if (($line['pricing']['promo_type'] ?? null) === 'flash_sale') continue 2;   // paused
+                $base = Millimes::of(PromotionService::basePrice($line['product'], $line['variant']));
+                for ($n = 0; $n < $line['quantity']; $n++) {
+                    $lineOf[count($units)] = $i;
+                    $units[] = $base;
+                }
+                $payM += $line['total_m'];
+            }
+            // A price change since the offer was made may break it: then it is simply not used
+            if (!OfferCalculator::neverGoesDown(min($units), $rules)) continue;
+            $price = OfferCalculator::price($units, $rules);
+            if ($price['discount_m'] <= 0) continue;
+
+            // A bigger parcel for the tier is paid by the buyer: it must still be a saving
+            $offerSize = OfferCalculator::sizeFor(count($units), $rules);
+            $newSize   = ParcelSize::largest(array_filter([$size, $offerSize]));
+            $extraFeeM = $this->delivery->forSize($newSize)['client_fee'] - $this->delivery->forSize($size)['client_fee'];
+            if ($price['total_m'] + $extraFeeM >= $payM) continue;
+
+            $covered = array_fill_keys($indexes, 0);
+            $weights = array_fill_keys($indexes, 0);
+            foreach ($price['covered'] as $u => $isCovered) {
+                if (!$isCovered) continue;
+                $covered[$lineOf[$u]]++;
+                $weights[$lineOf[$u]] += $units[$u];
+            }
+            $shares = $this->splitByWeight($price['discount_m'], array_filter($weights));
+
+            foreach ($indexes as $i) {
+                $line  = $lines[$i];
+                $base  = Millimes::of(PromotionService::basePrice($line['product'], $line['variant']));
+                $share = $shares[$i] ?? 0;
+                $lineSize = $offerSize ? ParcelSize::largest([$line['size'], $offerSize]) : $line['size'];
+                $lines[$i] = array_merge($line, [
+                    'unit_m'           => $base,
+                    'original_unit_m'  => $base,
+                    'tier_m'           => $base,
+                    'total_m'          => $base * $line['quantity'] - $share,
+                    'size'             => $lineSize,
+                    'pricing'          => array_merge($line['pricing'], ['promotion' => null, 'promo_type' => null]),
+                    'promotion_source' => null,
+                    'funded_by'        => null,
+                    'funded_m'         => 0,
+                    'promo_discount_m' => 0,
+                    'promo_ended'      => false,
+                    'promo_ended_price_m' => null,
+                    'offer_discount_m' => $share,
+                    'offer_covered'    => $covered[$i],
+                    'offer'            => [
+                        'offer_id'     => (int) $offer->id,
+                        'preset'       => $offer->preset,
+                        'rules'        => $rules,
+                        'units'        => count($units),
+                        'unit_price_m' => $base,
+                        'normal_size'  => $line['size'],
+                        'size'         => $lineSize,
+                    ],
+                ]);
+            }
+            $size    = $newSize;
+            $applied = true;
+        }
+        return $applied ? $lines : null;
+    }
+
+    /**
+     * The seller's coupon on these lines: the promoted lines and the units covered
+     * by a quantity offer are skipped.
+     *
+     * @return array{result: array, shares: array<string, int>}
+     */
+    private function couponFor(Coupon $coupon, int $sellerId, array $lines, ?int $userId, ?string $guestPhone): array
+    {
+        $productLines = collect($lines)->where('kind', 'product');
+        $open = fn (array $l) => isset($l['offer']) ? $l['unit_m'] * ($l['quantity'] - $l['offer_covered']) : $l['total_m'];
+        $items = $productLines->map(fn ($l) => [
+            'product_id' => $l['product']->id,
+            'quantity'   => $l['quantity'],
+            'line_total' => Millimes::toDecimal($open($l)),
+            'promoted'   => $l['pricing']['promotion'] !== null || $open($l) === 0,   // the discount actually charged
+        ])->values()->all();
+
+        $result = $this->coupons->validateForSeller($coupon->code, $sellerId, $userId, $items, $guestPhone);
+        if (!$result['valid']) {
+            return ['result' => $result, 'shares' => []];
+        }
+        $eligible = $productLines
+            ->filter(fn ($l) => $l['pricing']['promotion'] === null && $open($l) > 0 && in_array($l['product']->id, $result['eligible_product_ids'], true))
+            ->mapWithKeys(fn ($l) => [$l['key'] => $open($l)])->all();
+
+        return ['result' => $result, 'shares' => $this->coupons->allocateDiscountM($eligible, $result['discount_amount_m'])];
+    }
+
     // ── Coupons ──────────────────────────────────────────────────────────────
 
     /** @return array<int, Coupon> seller_id => coupon (validated against the lines later) */
@@ -427,7 +614,7 @@ class OrderPricing
 
     // ── Parcels ──────────────────────────────────────────────────────────────
 
-    private function build(array $lines, array $coupons, ?int $userId, string $paymentMethod, ?string $guestPhone = null): array
+    private function build(array $lines, array $coupons, ?int $userId, string $paymentMethod, ?string $guestPhone = null, bool $withOffers = true): array
     {
         $isCod = $paymentMethod === 'cod';
         $at    = Carbon::now();   // one instant for every line: product special commissions are judged at it
@@ -440,27 +627,36 @@ class OrderPricing
             $parcels[$k]['lines'][]   = $line;
         }
 
+        // Offers: with a coupon on the same shop, whichever costs the buyer less
+        $offered = [];
+        foreach ($parcels as $k => $p) {
+            if ($withOffers && ($with = $this->withOffers($p['lines'], $at)) !== null) {
+                $offered[$k] = $with;
+            }
+        }
+        foreach ($offered as $k => $with) {
+            $coupon = $coupons[$parcels[$k]['seller_id']] ?? null;
+            if ($coupon) {
+                $cost = function (array $candidate) use ($coupon, $parcels, $k, $userId, $guestPhone) {
+                    $c = $this->couponFor($coupon, (int) $parcels[$k]['seller_id'], $candidate, $userId, $guestPhone);
+                    return array_sum(array_column($candidate, 'total_m'))
+                        - ($c['result']['valid'] ? $c['result']['discount_amount_m'] : 0)
+                        + $this->delivery->forSize(ParcelSize::largest(array_column($candidate, 'size')))['client_fee'];
+                };
+                if ($cost($with) >= $cost($parcels[$k]['lines'])) continue;
+            }
+            $parcels[$k]['lines'] = $with;
+        }
+
         // Coupons: each must match a seller of this cart; promoted lines are skipped (AUDIT M-5)
         foreach ($coupons as $sellerId => $coupon) {
-            $productLines = collect($parcels[$sellerId]['lines'] ?? [])->where('kind', 'product');
-            $items = $productLines->map(fn ($l) => [
-                'product_id' => $l['product']->id,
-                'quantity'   => $l['quantity'],
-                'line_total' => Millimes::toDecimal($l['total_m']),
-                'promoted'   => $l['pricing']['promotion'] !== null,  // the promotion actually charged
-            ])->values()->all();
-
-            $result = $this->coupons->validateForSeller($coupon->code, (int) $sellerId, $userId, $items, $guestPhone);
+            ['result' => $result, 'shares' => $shares] = $this->couponFor($coupon, (int) $sellerId, $parcels[$sellerId]['lines'] ?? [], $userId, $guestPhone);
             if (!$result['valid']) {
                 throw new PricingException($result['message']);
             }
-            $eligible = $productLines
-                ->filter(fn ($l) => $l['pricing']['promotion'] === null && in_array($l['product']->id, $result['eligible_product_ids'], true))
-                ->mapWithKeys(fn ($l) => [$l['key'] => $l['total_m']])->all();
-
             $parcels[$sellerId]['coupon']         = $result['coupon'];
             $parcels[$sellerId]['coupon_m']       = $result['discount_amount_m'];
-            $parcels[$sellerId]['coupon_shares']  = $this->coupons->allocateDiscountM($eligible, $result['discount_amount_m']);
+            $parcels[$sellerId]['coupon_shares']  = $shares;
             $parcels[$sellerId]['coupon_applied'] = $result['eligible_product_ids'];
             $parcels[$sellerId]['coupon_skipped'] = $result['skipped_product_ids'] ?? [];
         }
@@ -473,20 +669,23 @@ class OrderPricing
             $sellerId = $p['seller_id'];
             $shares   = $p['coupon_shares'] ?? [];
             $lineOut  = [];
-            $itemsM = $discountM = $commissionM = $sellerItemsM = $fundedM = 0;
+            $itemsM = $discountM = $commissionM = $sellerItemsM = $fundedM = $offerM = 0;
 
             foreach ($p['lines'] as $line) {
                 $discount = $shares[$line['key']] ?? 0;
-                $c        = $this->lineCommission($sellerId, $line, $discount, $at);
+                // Commission on what is paid: the offer's share and the coupon's both come off
+                $offerShare = $line['offer_discount_m'] ?? 0;
+                $c        = $this->lineCommission($sellerId, $line, $discount + $offerShare, $at);
 
-                $line['discount_m']   = $c['discount_amount_m'];
+                $line['discount_m']   = $c['discount_amount_m'] - $offerShare;   // the coupon's part
                 $line['net_m']        = $c['net_total_m'];
                 $line['commission']   = $c;
-                $line['coupon']       = $c['discount_amount_m'] > 0 ? ($p['coupon'] ?? null) : null;
+                $line['coupon']       = $line['discount_m'] > 0 ? ($p['coupon'] ?? null) : null;
                 $lineOut[] = $line;
 
                 $itemsM       += $line['total_m'];
-                $discountM    += $c['discount_amount_m'];
+                $discountM    += $line['discount_m'];
+                $offerM       += $offerShare;
                 $commissionM  += $c['commission_amount_m'];
                 $sellerItemsM += $c['seller_amount_m'];
                 $fundedM      += $c['platform_funded_m'];
@@ -520,7 +719,8 @@ class OrderPricing
                 'coupon_product_ids' => $p['coupon_applied'] ?? [],
                 'coupon_skipped_product_ids' => $p['coupon_skipped'] ?? [],
                 'parcel_size'        => $size,
-                'items_subtotal_m'   => $itemsM,
+                'items_subtotal_m'   => $itemsM,     // after quantity offers
+                'offer_discount_m'   => $offerM,
                 'coupon_discount_m'  => $discountM,
                 'is_free_delivery'   => $isFree,
                 'delivery_fee_m'     => $feeM,
@@ -565,6 +765,7 @@ class OrderPricing
             'parcels'            => $out,
             'items_subtotal_m'   => $sum('items_subtotal_m'),
             'discount_m'         => $sum('coupon_discount_m'),
+            'offer_discount_m'   => $sum('offer_discount_m'),
             'promo_savings_m'    => $promoM,
             'promo_ended'        => collect($lines)->filter(fn ($l) => $l['promo_ended'] ?? false)
                 ->map(fn ($l) => $l['product']->name)->values()->all(),
@@ -639,7 +840,7 @@ class OrderPricing
                 'seller_id'        => $p['seller_id'],
                 'seller_name'      => $p['seller_name'],
                 'parcel_size'      => $p['parcel_size'],
-                'items_subtotal'   => $f($p['display_subtotal_m']),
+                'items_subtotal'   => $f($p['display_subtotal_m'] + $p['offer_discount_m']),
                 'coupon_code'      => $p['coupon']?->code,
                 'coupon_discount'  => $f($p['coupon_discount_m']),
                 // Which items the coupon applied to, and the promoted ones it skipped (AUDIT M-5)
@@ -682,13 +883,18 @@ class OrderPricing
                     $fee       = $l['included_fee_m'];
                     $unit      = $l['unit_m'] + $fee;
                     $original  = ($l['original_unit_m'] ?? $l['unit_m']) + $fee;
-                    return [
+                    $offer = isset($l['offer']) ? [
+                        'offer_discount' => $f($l['offer_discount_m']),
+                        'offer_label'    => QuantityOfferService::label($l['offer']['preset'], $l['offer']['rules']),
+                        'total_after_offer' => $f($l['total_m'] + $l['included_fee_total_m']),
+                    ] : [];
+                    return $offer + [
                         'cart_id'    => $l['cart_id'],
                         'kind'       => $l['kind'],
                         'name'       => $l['product']->name,
                         'quantity'   => $l['quantity'],
                         'unit_price' => $f($unit),
-                        'total'      => $f($l['total_m'] + $l['included_fee_total_m']),
+                        'total'      => $f($l['total_m'] + ($l['offer_discount_m'] ?? 0) + $l['included_fee_total_m']),
                         'discount'   => $f($l['discount_m']),
                         // Promotion breakdown: original → final, as displayed
                         'product_id'          => $l['product']->id,
@@ -706,11 +912,12 @@ class OrderPricing
                     ];
                 }, self::mergePackLines($p['lines'])),
             ], $quote['parcels'])),
-            'subtotal'            => $f($quote['display_subtotal_m']),
+            'subtotal'            => $f($quote['display_subtotal_m'] + $quote['offer_discount_m']),
+            'offer_discount'      => $f($quote['offer_discount_m']),
             'discount_amount'     => $f($quote['discount_m']),
             'multi_item_discount' => $f($quote['multi_item_discount_m']),
             'promo_savings'       => $f($quote['promo_savings_m']),
-            'total_savings'       => $f($quote['promo_savings_m'] + $quote['discount_m']),
+            'total_savings'       => $f($quote['promo_savings_m'] + $quote['discount_m'] + $quote['offer_discount_m']),
             'promo_ended'         => $quote['promo_ended'],
             'free_delivery'       => !$quote['has_separate'],
             'delivery_fee'        => $f($quote['delivery_fee_charged_m']),

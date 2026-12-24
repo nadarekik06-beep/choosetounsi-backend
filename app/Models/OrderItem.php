@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use App\Services\Orders\OrderItemSnapshot;
 use App\Services\ProductImages;
+use App\Support\Millimes;
 use Illuminate\Support\Facades\Storage;
 
 class OrderItem extends Model
@@ -37,7 +38,10 @@ class OrderItem extends Model
         'original_unit_price',   // unit price before the promotion
         'promo_discount_amount', // (original_unit_price - unit_price) x quantity
         // ── Discount snapshot (AUDIT_DISCOUNTS C-1 / M-4 / M-7 / M-8) ─────────
-        'discount_type',           // promotion | flash_sale | pack | coupon | none
+        'quantity_offer_id',       // quantity offer used, with its frozen rules
+        'offer_discount_amount',
+        'offer_snapshot',
+        'discount_type',           // promotion | flash_sale | pack | coupon | qty_offer | none
         'discount_source_id',      // promotions.id / packs.id / coupons.id
         'applied_discount_amount', // money that discount took off this line
         'promo_discount_type',     // percentage | fixed (promotion terms)
@@ -79,6 +83,7 @@ class OrderItem extends Model
         'returned_amount'       => 'decimal:3',
         'returned_at'           => 'datetime',
         'variant_attributes'    => 'array',
+        'offer_snapshot'        => 'array',
         'discount_amount'       => 'decimal:3',
         'net_total'             => 'decimal:3',
         'commission_percentage' => 'decimal:2',
@@ -205,10 +210,17 @@ class OrderItem extends Model
             'returned_quantity'  => (int) ($this->attributes['returned_quantity'] ?? 0),
             'return_state'       => $this->return_state,
             'unit_price'         => (float) $this->unit_price,
-            // Pack lines: their exact share of the pack price (unit_price is rounded for display)
-            'total'              => $this->pack_allocation !== null
-                ? round((float) $this->pack_allocation, 3)
-                : round((float) $this->unit_price * $this->ordered_quantity, 3),
+            // Pack lines: their exact share of the pack price; offer lines: the amount stored
+            // at checkout (unit_price is rounded for display on both)
+            'total'              => match (true) {
+                $this->pack_allocation !== null => round((float) $this->pack_allocation, 3),
+                $this->offer_snapshot !== null  => Millimes::toFloat($this->offer_snapshot['line_total_m']),
+                default                         => round((float) $this->unit_price * $this->ordered_quantity, 3),
+            },
+        ] + ($this->offer_snapshot !== null ? [
+            'offer_label'        => $this->offer_snapshot['label'] ?? null,
+            'offer_discount'     => Millimes::toFloat($this->offer_snapshot['discount_m']),
+        ] : []) + [
             'discount_type'      => $this->discount_type,
             'applied_discount_amount' => round((float) ($this->applied_discount_amount ?? 0), 3),
             'pack_id'            => $this->pack_id,

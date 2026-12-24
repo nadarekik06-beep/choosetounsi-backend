@@ -91,7 +91,7 @@ class CheckoutController extends Controller
             'quantity'       => 'nullable|integer|min:1|max:100',
             'coupon_code'    => 'nullable|string',
             'phone'          => 'nullable|string|max:30', // guest: delivery phone (coupon per-customer limit)
-        ]);
+        ] + self::PIECE_RULES);
         $user = $request->user();
 
         try {
@@ -224,11 +224,11 @@ class CheckoutController extends Controller
         $request->validate(ShippingAddress::rules() + [
             'product_id'     => 'required|integer|exists:products,id',
             'variant_id'     => 'nullable|integer|exists:product_variants,id',
-            'quantity'       => 'required|integer|min:1|max:100',
+            'quantity'       => 'required_without:pieces|integer|min:1|max:100',
             'payment_method' => 'nullable|string|in:' . implode(',', CheckoutPaymentMethods::ALL),
             'coupon_code'    => 'nullable|string',
             'expected_total' => 'nullable|numeric|min:0',
-        ] + self::GUEST_RULES + CheckoutGuard::rules());
+        ] + self::PIECE_RULES + self::GUEST_RULES + CheckoutGuard::rules());
 
         $user          = $request->user();
         $paymentMethod = $request->payment_method ?? 'cod';
@@ -414,6 +414,28 @@ class CheckoutController extends Controller
             default               => ['none', null, 0],
         };
 
+        // Quantity offer: the line's total is what is paid for these units, frozen with the
+        // offer's rules so editing or deleting the offer never changes this order
+        $offer   = $line['offer'] ?? null;
+        $totalM  = $offer ? $line['total_m'] : $c['total_price_m'];
+        $paidUnitM = $offer ? Millimes::divRound($totalM, max(1, $qty)) : $line['unit_m'];
+        $offerColumns = [];
+        if ($offer) {
+            [$type, $sourceId, $appliedM] = ['qty_offer', $offer['offer_id'], $line['offer_discount_m']];
+            $offerColumns = [
+                'quantity_offer_id'     => $offer['offer_id'],
+                'offer_discount_amount' => Millimes::toDecimal($line['offer_discount_m']),
+                'offer_snapshot'        => $offer + [
+                    'label'        => \App\Services\Offers\QuantityOfferService::label($offer['preset'], $offer['rules']),
+                    'quantity'     => $qty,
+                    'covered'      => $line['offer_covered'],
+                    'line_total_m' => $totalM,
+                    'discount_m'   => $line['offer_discount_m'],
+                    'coupon_m'     => $line['discount_m'],
+                ],
+            ];
+        }
+
         OrderItem::create([
             'order_id'              => $order->id,
             'seller_order_id'       => $sellerOrder->id,
@@ -426,12 +448,12 @@ class CheckoutController extends Controller
             ...OrderItemSnapshot::capture($product, $variant), // image + attributes as bought
             'product_name'          => $product->getAttributes()['name'], // order snapshot keeps the seller's original text
             'quantity'              => $qty,
-            'unit_price'            => Millimes::toDecimal($line['unit_m']),            // FINAL unit price
+            'unit_price'            => Millimes::toDecimal($paidUnitM),                  // FINAL unit price (offers: rounded, total is exact)
             'original_unit_price'   => Millimes::toDecimal($line['original_unit_m']),   // before the promotion
             'promo_discount_amount' => Millimes::toDecimal($line['promo_discount_m']),  // (original − final) × qty
-            'price'                 => Millimes::toDecimal($line['unit_m']),
-            'total'                 => Millimes::toDecimal($c['total_price_m']),
-            'discount_amount'       => Millimes::toDecimal($c['discount_amount_m']),
+            'price'                 => Millimes::toDecimal($paidUnitM),
+            'total'                 => Millimes::toDecimal($totalM),
+            'discount_amount'       => Millimes::toDecimal($line['discount_m']),
             'net_total'             => Millimes::toDecimal($c['net_total_m']),
             'discount_type'         => $type,
             'discount_source_id'    => $sourceId,
@@ -452,9 +474,9 @@ class CheckoutController extends Controller
             'parcel_size'                 => $line['size'],
             'included_fee'                => Millimes::toDecimal($line['included_fee_m']),
             'included_fee_total'          => Millimes::toDecimal($line['included_fee_total_m']),
-            'display_unit_price'          => Millimes::toDecimal($line['unit_m'] + $line['included_fee_m']),
+            'display_unit_price'          => Millimes::toDecimal($paidUnitM + $line['included_fee_m']),
             'display_original_unit_price' => Millimes::toDecimal($line['original_unit_m'] + $line['included_fee_m']),
-        ] + OrderStock::lineColumns($product));
+        ] + $offerColumns + OrderStock::lineColumns($product));
 
         if ($this->orderStock->reserveFor($product, $variant?->id, $qty, $this->stockLabel($product, $variant))) {
             $soldLines[] = ['product_id' => (int) $product->id, 'variant_id' => $variant ? (int) $variant->id : null];
@@ -536,20 +558,37 @@ class CheckoutController extends Controller
         return $query->get();
     }
 
+    /** Buy now of one product in several colors / sizes (quantity offers). */
+    private const PIECE_RULES = [
+        'pieces'              => 'nullable|array|max:100',
+        'pieces.*.variant_id' => 'nullable|integer',
+        'pieces.*.quantity'   => 'required|integer|min:1|max:100',
+    ];
+
     private function buyNowQuote(Request $request, ?User $user, string $paymentMethod): array
     {
         $product = Product::find($request->product_id);
-        $variant = null;
-        if ($request->filled('variant_id')) {
-            $variant = ProductVariant::with('attributeOptions.attribute')
-                ->where('id', $request->variant_id)
-                ->where('product_id', $request->product_id)
-                ->first();
-            if (!$variant || !$variant->is_active) {
-                throw new PricingException(__('messages.checkout.variant_unavailable'));
-            }
+        $asked   = $request->input('pieces') ?: [['variant_id' => $request->input('variant_id'), 'quantity' => (int) ($request->quantity ?? 1)]];
+
+        // One line per variant
+        $quantities = [];
+        foreach ($asked as $piece) {
+            $key = (int) ($piece['variant_id'] ?? 0);
+            $quantities[$key] = ($quantities[$key] ?? 0) + (int) $piece['quantity'];
         }
-        return $this->pricing->forBuyNow($product, $variant, (int) ($request->quantity ?? 1), $request->input('coupon_code'), $user?->id, $paymentMethod, $this->guestPhone($request, $user));
+        $pieces = [];
+        foreach ($quantities as $variantId => $quantity) {
+            $variant = null;
+            if ($variantId) {
+                $variant = ProductVariant::with('attributeOptions.attribute')
+                    ->where('id', $variantId)->where('product_id', $request->product_id)->first();
+                if (!$variant || !$variant->is_active) {
+                    throw new PricingException(__('messages.checkout.variant_unavailable'));
+                }
+            }
+            $pieces[] = ['variant' => $variant, 'quantity' => $quantity];
+        }
+        return $this->pricing->forBuyNowPieces($product, $pieces, $request->input('coupon_code'), $user?->id, $paymentMethod, $this->guestPhone($request, $user));
     }
 
     // ── Guest checkout ────────────────────────────────────────────────────────
@@ -664,6 +703,7 @@ class CheckoutController extends Controller
             'order_id'        => $order->id,
             'subtotal'        => $shown['subtotal'],
             'discount_amount' => $shown['discount_amount'],
+            'offer_discount'  => $shown['offer_discount'],
             'multi_item_discount' => $shown['multi_item_discount'],
             'free_delivery'   => $shown['free_delivery'],
             'delivery_fee'    => $shown['delivery_fee'],
